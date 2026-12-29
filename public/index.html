@@ -153,12 +153,17 @@
             <button type="button" id="copy-upi-btn" style="border:none;background:#1a070b;color:#f5c542;padding:3px 8px;border-radius:6px;cursor:pointer;font-size:0.75rem;font-weight:700;">Copy UPI</button>
           </div>
           <div style="margin-top:14px; display:grid; gap:8px;">
-            <a id="download-qr-btn" href="#" download="Malgudi-UPI-QR.png" class="btn-gold" style="display:block;text-decoration:none;padding:10px 14px;font-size:0.9rem;">
-              ⬇ Save QR &amp; Scan in PhonePe / GPay / Paytm
+            <a id="upi-deep-link" href="#" class="btn-gold" style="display:block;text-decoration:none;padding:10px 14px;font-size:0.9rem;">
+              ⚡ 1-Click Auto-Open UPI App (Pay ₹<span id="pay-btn-amt">0</span>)
             </a>
-            <div style="font-size:0.76rem; color:#4b3b30; line-height:1.45;">
-              <strong>On the same phone?</strong> Tap <strong>Save QR</strong> above, open PhonePe/GPay → <em>Scan any QR → Upload from Gallery</em>, or copy <strong>mamathadhatri@ybl</strong> &amp; pay exact amount.
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
+              <a id="upi-phonepe-link" href="#" style="text-decoration:none;background:#5f259f;color:#fff;padding:9px 6px;border-radius:10px;font-weight:700;font-size:0.8rem;">PhonePe</a>
+              <a id="upi-gpay-link" href="#" style="text-decoration:none;background:#1a73e8;color:#fff;padding:9px 6px;border-radius:10px;font-weight:700;font-size:0.8rem;">GPay</a>
+              <a id="upi-paytm-link" href="#" style="text-decoration:none;background:#00baf2;color:#fff;padding:9px 6px;border-radius:10px;font-weight:700;font-size:0.8rem;">Paytm</a>
             </div>
+            <a id="download-qr-btn" href="#" download="Malgudi-UPI-QR.png" class="btn-outline" style="display:block;text-decoration:none;padding:9px 14px;font-size:0.84rem;color:#1a070b;border-color:#d4af37;background:#fef3c7;">
+              📲 Save QR to This Phone
+            </a>
           </div>
         </div>
 

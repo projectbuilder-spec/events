@@ -231,17 +231,33 @@
         bookerPhone: payload.bookerPhone,
       };
 
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+      const phonepeLink = isAndroid ? data.upi.phonepeAndroidIntent : data.upi.phonepeUri;
+      const gpayLink = isAndroid ? data.upi.gpayAndroidIntent : data.upi.gpayUri;
+      const paytmLink = isAndroid ? data.upi.paytmAndroidIntent : data.upi.paytmUri;
+
       document.getElementById('pay-booking-id').textContent = data.bookingId;
       document.getElementById('pay-amount-display').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
+      document.getElementById('pay-btn-amt').textContent = data.totalAmount.toLocaleString('en-IN');
       document.getElementById('pay-qr-img').src = data.upi.qrDataUrl;
       document.getElementById('download-qr-btn').href = data.upi.qrDataUrl;
       document.getElementById('download-qr-btn').download = `Malgudi-Pay-${data.bookingId}.png`;
       document.getElementById('pay-owner-name').textContent = data.upi.ownerName;
       document.getElementById('pay-upi-id').textContent = data.upi.upiId;
+      document.getElementById('upi-deep-link').href = data.upi.upiUri;
+      document.getElementById('upi-phonepe-link').href = phonepeLink;
+      document.getElementById('upi-gpay-link').href = gpayLink;
+      document.getElementById('upi-paytm-link').href = paytmLink;
 
       document.getElementById('step-select').classList.add('hidden');
       document.getElementById('step-payment').classList.remove('hidden');
       startPaymentTimer(new Date(data.expiresAt).getTime());
+
+      if (isMobile) {
+        window.location.assign(data.upi.upiUri);
+      }
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
