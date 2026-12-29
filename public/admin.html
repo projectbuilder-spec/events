@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Owner Verification &amp; Gate Portal • Malgudi Events NY 2027</title>
+  <title>Owner Portal &amp; Gate Scanner • Malgudi Events NY 2027</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -11,7 +11,7 @@
   <style>
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
       gap: 14px;
       margin-bottom: 24px;
     }
@@ -22,29 +22,29 @@
       padding: 16px;
     }
     .stat-val {
-      font-size: 1.6rem;
+      font-size: 1.55rem;
       font-weight: 800;
       color: var(--gold);
     }
     .stat-lbl {
-      font-size: 0.78rem;
+      font-size: 0.75rem;
       color: var(--text-muted);
       text-transform: uppercase;
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
     }
     th, td {
-      padding: 12px 10px;
+      padding: 11px 9px;
       text-align: left;
       border-bottom: 1px solid rgba(255,255,255,0.08);
       vertical-align: top;
     }
     th {
       color: var(--gold);
-      font-size: 0.76rem;
+      font-size: 0.74rem;
       text-transform: uppercase;
       letter-spacing: 0.8px;
     }
@@ -66,6 +66,16 @@
       padding: 22px;
       text-align: center;
     }
+    #qr-reader {
+      width: 100%;
+      max-width: 340px;
+      margin: 10px auto;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    @media (max-width: 900px) {
+      .two-col-admin { grid-template-columns: 1fr !important; }
+    }
   </style>
 </head>
 <body>
@@ -75,7 +85,7 @@
         <div class="brand-badge">M27</div>
         <div>
           <div class="brand-title">MALGUDI EVENTS • OWNER PORTAL</div>
-          <div class="brand-sub">UPI Payment Verification &amp; Gate Scanner</div>
+          <div class="brand-sub">PhonePe PG, UPI Verification, Inventory &amp; Gate QR Scanner</div>
         </div>
       </div>
       <nav class="nav-links">
@@ -89,7 +99,7 @@
     <!-- Login Section -->
     <section id="login-section" class="card" style="max-width: 440px; margin: 40px auto;">
       <h2 class="section-title">Owner Login</h2>
-      <p class="section-sub">Sign in to verify UPI receipts and issue New Year 2027 E-Tickets.</p>
+      <p class="section-sub">Sign in to manage bookings, PhonePe/UPI payments, inventory, refunds, and gate QR check-in.</p>
       <div id="login-error" class="alert alert-error hidden"></div>
       <form id="login-form">
         <div class="form-group">
@@ -107,53 +117,111 @@
     <!-- Dashboard Section -->
     <main id="dashboard-section" class="hidden">
       <div class="stats-grid">
-        <div class="stat-box"><div class="stat-val" id="st-revenue">₹0</div><div class="stat-lbl">Verified Revenue</div></div>
-        <div class="stat-box"><div class="stat-val" id="st-pending">0</div><div class="stat-lbl">Pending Verification</div></div>
-        <div class="stat-box"><div class="stat-val" id="st-approved">0</div><div class="stat-lbl">Approved Passes</div></div>
+        <div class="stat-box"><div class="stat-val" id="st-total">0</div><div class="stat-lbl">Total Bookings</div></div>
+        <div class="stat-box"><div class="stat-val" id="st-approved">0</div><div class="stat-lbl">Confirmed Payments</div></div>
+        <div class="stat-box"><div class="stat-val" id="st-pending">0</div><div class="stat-lbl">Pending Payments</div></div>
+        <div class="stat-box"><div class="stat-val" id="st-failed">0</div><div class="stat-lbl">Failed / Cancelled</div></div>
+        <div class="stat-box"><div class="stat-val" id="st-revenue">₹0</div><div class="stat-lbl">Total Revenue</div></div>
         <div class="stat-box"><div class="stat-val" id="st-guests">0</div><div class="stat-lbl">Confirmed Guests</div></div>
       </div>
 
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px;">
-        <!-- UPI Settings -->
+      <div class="two-col-admin" style="display:grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px;">
+        <!-- UPI & Bank Settings -->
         <section class="card" style="margin-bottom:0;">
-          <h3 class="section-title" style="font-size:1.1rem;">Owner UPI Receiver Settings</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h3 class="section-title" style="font-size:1.1rem;margin:0;">UPI, Bank &amp; PhonePe Status</h3>
+            <span id="pp-env-badge" class="status-pill status-PAYMENT_INITIATED">SANDBOX</span>
+          </div>
           <form id="settings-form" style="display:grid; gap:10px; margin-top:12px;">
-            <div>
-              <label class="form-label" for="set-upi">Receiver UPI ID</label>
-              <input class="form-input" id="set-upi" type="text" required />
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+              <div>
+                <label class="form-label" for="set-upi">Receiver UPI ID</label>
+                <input class="form-input" id="set-upi" type="text" required />
+              </div>
+              <div>
+                <label class="form-label" for="set-name">Payee Display Name</label>
+                <input class="form-input" id="set-name" type="text" required />
+              </div>
             </div>
-            <div>
-              <label class="form-label" for="set-name">Payee Display Name</label>
-              <input class="form-input" id="set-name" type="text" required />
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+              <div>
+                <label class="form-label" for="set-acc">Bank Account Number</label>
+                <input class="form-input" id="set-acc" type="text" />
+              </div>
+              <div>
+                <label class="form-label" for="set-ifsc">IFSC Code</label>
+                <input class="form-input" id="set-ifsc" type="text" />
+              </div>
             </div>
             <div>
               <label class="form-label" for="set-wa">Owner WhatsApp Number (With 91)</label>
               <input class="form-input" id="set-wa" type="tel" required placeholder="917795803100" />
             </div>
-            <button type="submit" class="btn-outline" style="justify-self:start;">Save UPI Settings</button>
+            <button type="submit" class="btn-outline" style="justify-self:start;">Save Payment Settings</button>
             <div id="settings-msg" style="font-size:0.82rem; color:#86efac;"></div>
           </form>
         </section>
 
-        <!-- Gate Scanner -->
+        <!-- Gate QR Scanner & Verifier -->
         <section class="card" style="margin-bottom:0;">
-          <h3 class="section-title" style="font-size:1.1rem;">Gate Entry Ticket Verifier</h3>
-          <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:10px;">Enter Booking ID or paste scanned QR JSON to check in guests.</p>
+          <h3 class="section-title" style="font-size:1.1rem;">📷 Gate QR Scanner &amp; Ticket Check-In</h3>
+          <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:10px;">Scan QR with camera or enter Booking ID / Ticket ID (`TKT-...`).</p>
+          <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+            <button type="button" id="start-cam-btn" class="btn-outline" style="padding:7px 14px; font-size:0.82rem;">📷 Start Camera QR Scan</button>
+            <button type="button" id="stop-cam-btn" class="btn-outline hidden" style="padding:7px 14px; font-size:0.82rem; border-color:#ef4444; color:#fca5a5;">Stop Camera</button>
+          </div>
+          <div id="qr-reader" class="hidden"></div>
           <form id="gate-form" style="display:grid; gap:10px;">
-            <input class="form-input" id="gate-input" type="text" required placeholder='ME27-XXXXXX or {"id":"...","sig":"..."}' />
-            <div style="display:flex; gap:10px;">
-              <button type="submit" class="btn-gold" style="padding:10px 16px;">Verify &amp; Check In Guest</button>
-            </div>
-            <div id="gate-result" style="font-size:0.86rem;"></div>
+            <input class="form-input" id="gate-input" type="text" required placeholder='ME27-XXXXX, TKT-..., or {"id":"...","sig":"..."}' />
+            <button type="submit" class="btn-gold" style="padding:10px 16px;">Verify &amp; Check In Guest</button>
+            <div id="gate-result" style="font-size:0.86rem; padding:8px 10px; border-radius:8px; background:rgba(0,0,0,0.25);"></div>
           </form>
         </section>
       </div>
 
-      <!-- Boss-Only Family & VIP Coupons -->
+      <!-- Event Management & Ticket Inventory -->
       <section class="card" style="margin-bottom: 24px;">
-        <h3 class="section-title" style="font-size:1.15rem;">🏷️ Family &amp; Boss Coupons (Only Owner Can Manage &amp; Share)</h3>
-        <p class="section-sub" style="margin-bottom:14px;">Default family coupons: <strong style="color:var(--gold);">FAMILY5</strong> (5% off) and <strong style="color:var(--gold);">FAMILY10</strong> (10% off). Create or toggle coupons below.</p>
+        <h3 class="section-title" style="font-size:1.15rem;">🎪 Event Management &amp; Ticket Inventory</h3>
+        <form id="event-form" style="display:grid; gap:14px; margin-top:12px;">
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+            <div>
+              <label class="form-label" for="ev-name">Event Name</label>
+              <input class="form-input" id="ev-name" type="text" required />
+            </div>
+            <div>
+              <label class="form-label" for="ev-venue">Venue</label>
+              <input class="form-input" id="ev-venue" type="text" required />
+            </div>
+            <div>
+              <label class="form-label" for="ev-date">Date &amp; Time Label</label>
+              <input class="form-input" id="ev-date" type="text" required />
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tier</th>
+                  <th>Price (₹)</th>
+                  <th>Capacity</th>
+                  <th>Sold</th>
+                  <th>Remaining</th>
+                  <th>Active</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-tbody"></tbody>
+            </table>
+          </div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <button type="submit" class="btn-gold" style="width:auto; padding:10px 20px;">Save Event &amp; Inventory</button>
+            <span id="ev-msg" style="font-size:0.84rem;"></span>
+          </div>
+        </form>
+      </section>
 
+      <!-- Family & VIP Coupons -->
+      <section class="card" style="margin-bottom: 24px;">
+        <h3 class="section-title" style="font-size:1.15rem;">🏷️ Family &amp; VIP Coupons</h3>
         <form id="coupon-create-form" style="display:grid; grid-template-columns: 1.2fr 0.8fr 0.8fr 1.2fr auto; gap:10px; align-items:end; margin-bottom:18px;">
           <div>
             <label class="form-label" for="cp-code">Coupon Code *</label>
@@ -164,37 +232,28 @@
             <input class="form-input" id="cp-pct" type="number" required min="1" max="100" placeholder="10" />
           </div>
           <div>
-            <label class="form-label" for="cp-max">Max Uses (Optional)</label>
+            <label class="form-label" for="cp-max">Max Uses</label>
             <input class="form-input" id="cp-max" type="number" min="1" placeholder="Unlimited" />
           </div>
           <div>
-            <label class="form-label" for="cp-note">Note (Optional)</label>
+            <label class="form-label" for="cp-note">Note</label>
             <input class="form-input" id="cp-note" type="text" placeholder="For family" />
           </div>
           <button type="submit" class="btn-gold" style="width:auto; padding:11px 18px;">+ Add Coupon</button>
         </form>
-
         <div style="overflow-x:auto;">
           <table>
             <thead>
-              <tr>
-                <th>Code</th>
-                <th>Discount</th>
-                <th>Used</th>
-                <th>Note</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
+              <tr><th>Code</th><th>Discount</th><th>Used</th><th>Note</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody id="coupons-tbody"></tbody>
           </table>
         </div>
       </section>
 
-      <!-- Direct Owner Ticket Issuance (No Payment Gateway) -->
+      <!-- Direct Owner Ticket Issuance -->
       <section class="card" style="margin-bottom: 24px;">
-        <h3 class="section-title" style="font-size:1.15rem;">🎟️ Direct Owner Ticket Issuance (No Payment Gateway)</h3>
-        <p class="section-sub" style="margin-bottom:14px;">Book as many tickets as you want directly for VIPs, walk-ins, or cash/offline buyers. Generates a randomized Ticket ID, unlocks the soft-copy immediately, and prepares WhatsApp delivery.</p>
+        <h3 class="section-title" style="font-size:1.15rem;">🎟️ Direct Owner Ticket Issuance (Walk-In / Cash / VIP)</h3>
         <form id="direct-issue-form" style="display:grid; gap:14px;">
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
             <div>
@@ -202,7 +261,7 @@
               <input class="form-input" id="di-name" type="text" required minlength="2" maxlength="80" placeholder="e.g. Kiran Kumar" />
             </div>
             <div>
-              <label class="form-label" for="di-phone">Buyer WhatsApp Mobile (10-digit) *</label>
+              <label class="form-label" for="di-phone">Buyer WhatsApp Mobile *</label>
               <input class="form-input" id="di-phone" type="tel" required pattern="[6-9][0-9]{9}" maxlength="10" placeholder="9876543210" />
             </div>
             <div>
@@ -216,57 +275,46 @@
           </div>
 
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px;">
-            <div>
-              <label class="form-label" for="di-stag">Stag Entry (₹1,499)</label>
-              <input class="form-input di-qty" id="di-stag" data-tier="stag" type="number" min="0" max="500" value="0" />
-            </div>
-            <div>
-              <label class="form-label" for="di-couple">Couple Pass (₹2,499)</label>
-              <input class="form-input di-qty" id="di-couple" data-tier="couple" type="number" min="0" max="500" value="0" />
-            </div>
-            <div>
-              <label class="form-label" for="di-vip">VIP Couple (₹3,499)</label>
-              <input class="form-input di-qty" id="di-vip" data-tier="vip_couple" type="number" min="0" max="500" value="0" />
-            </div>
-            <div>
-              <label class="form-label" for="di-kids">Kids Entry (₹599)</label>
-              <input class="form-input di-qty" id="di-kids" data-tier="kids" type="number" min="0" max="500" value="0" />
-            </div>
-            <div>
-              <label class="form-label" for="di-group5">Group of 5 (₹6,499)</label>
-              <input class="form-input di-qty" id="di-group5" data-tier="group5" type="number" min="0" max="500" value="0" />
-            </div>
+            <div><label class="form-label" for="di-stag">Stag Entry (₹1,499)</label><input class="form-input di-qty" id="di-stag" data-tier="stag" type="number" min="0" max="500" value="0" /></div>
+            <div><label class="form-label" for="di-couple">Couple Pass (₹2,499)</label><input class="form-input di-qty" id="di-couple" data-tier="couple" type="number" min="0" max="500" value="0" /></div>
+            <div><label class="form-label" for="di-vip">VIP Couple (₹3,499)</label><input class="form-input di-qty" id="di-vip" data-tier="vip_couple" type="number" min="0" max="500" value="0" /></div>
+            <div><label class="form-label" for="di-kids">Kids Entry (₹599)</label><input class="form-input di-qty" id="di-kids" data-tier="kids" type="number" min="0" max="500" value="0" /></div>
+            <div><label class="form-label" for="di-group5">Group of 5 (₹6,499)</label><input class="form-input di-qty" id="di-group5" data-tier="group5" type="number" min="0" max="500" value="0" /></div>
           </div>
 
           <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px;">
-            <button type="submit" id="di-submit-btn" class="btn-gold" style="width:auto; padding:11px 24px;">
-              Issue Direct Soft-Copy Ticket →
-            </button>
+            <button type="submit" id="di-submit-btn" class="btn-gold" style="width:auto; padding:11px 24px;">Issue Direct Soft-Copy Ticket →</button>
             <div id="di-result" style="font-size:0.9rem;"></div>
           </div>
         </form>
       </section>
 
-      <!-- Bookings Verification Table -->
+      <!-- Bookings Search, Export & Management Table -->
       <section class="card">
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
-          <h2 class="section-title" style="margin:0;">Bookings &amp; UPI Proof Queue</h2>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="nav-btn filter-btn active" data-status="ALL">All</button>
-            <button class="nav-btn filter-btn" data-status="PENDING_VERIFICATION">Pending</button>
-            <button class="nav-btn filter-btn" data-status="CONFIRMED">Confirmed</button>
-            <button class="nav-btn filter-btn" data-status="REJECTED">Rejected</button>
+          <h2 class="section-title" style="margin:0;">Bookings, Payments &amp; Attendees</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input class="form-input" id="search-input" type="search" placeholder="Search ID, Ticket, Name, Phone, UTR..." style="width:240px; padding:7px 12px; font-size:0.84rem;" />
+            <a href="/api/admin/export-csv" class="btn-outline" style="padding:7px 14px; font-size:0.82rem; text-decoration:none;">⬇ Export CSV</a>
           </div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+          <button class="nav-btn filter-btn active" data-status="ALL">All</button>
+          <button class="nav-btn filter-btn" data-status="CONFIRMED">Confirmed</button>
+          <button class="nav-btn filter-btn" data-status="PENDING">Pending</button>
+          <button class="nav-btn filter-btn" data-status="FAILED">Failed / Cancelled</button>
+          <button class="nav-btn filter-btn" data-status="REFUNDED">Refunded</button>
         </div>
 
         <div style="overflow-x:auto;">
           <table>
             <thead>
               <tr>
-                <th>Booking ID</th>
-                <th>Booker</th>
+                <th>Booking &amp; Ticket IDs</th>
+                <th>Attendee / Booker</th>
                 <th>Passes &amp; Amount</th>
-                <th>UTR &amp; Proof</th>
+                <th>Payment Ref</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -283,21 +331,22 @@
     <div class="modal-card">
       <h3 class="section-title" id="modal-title">Payment Screenshot</h3>
       <img id="modal-img" src="" alt="UPI Payment Proof" style="max-width:100%; max-height:65vh; border-radius:12px; margin:12px 0;" />
-      <div>
-        <button type="button" id="close-modal-btn" class="btn-outline">Close</button>
-      </div>
+      <div><button type="button" id="close-modal-btn" class="btn-outline">Close</button></div>
     </div>
   </div>
 
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script>
     (() => {
       let currentFilter = 'ALL';
+      let currentSearch = '';
+      let html5QrScanner = null;
       const loginSection = document.getElementById('login-section');
       const dashSection = document.getElementById('dashboard-section');
       const logoutBtn = document.getElementById('logout-btn');
 
       async function loadDashboard() {
-        const res = await fetch(`/api/admin/dashboard?status=${encodeURIComponent(currentFilter)}`);
+        const res = await fetch(`/api/admin/dashboard?status=${encodeURIComponent(currentFilter)}&search=${encodeURIComponent(currentSearch)}`);
         if (res.status === 401) {
           loginSection.classList.remove('hidden');
           dashSection.classList.add('hidden');
@@ -309,17 +358,47 @@
         dashSection.classList.remove('hidden');
         logoutBtn.classList.remove('hidden');
 
-        document.getElementById('st-revenue').textContent = `₹${Number(data.stats.verifiedRevenue || 0).toLocaleString('en-IN')}`;
-        document.getElementById('st-pending').textContent = data.stats.pendingCount || 0;
+        document.getElementById('st-total').textContent = data.stats.totalBookings || 0;
         document.getElementById('st-approved').textContent = data.stats.approvedCount || 0;
+        document.getElementById('st-pending').textContent = data.stats.pendingCount || 0;
+        document.getElementById('st-failed').textContent = data.stats.failedCount || 0;
+        document.getElementById('st-revenue').textContent = `₹${Number(data.stats.verifiedRevenue || 0).toLocaleString('en-IN')}`;
         document.getElementById('st-guests').textContent = data.stats.confirmedGuests || 0;
 
         document.getElementById('set-upi').value = data.settings.ownerUpiId || '';
         document.getElementById('set-name').value = data.settings.ownerName || '';
+        document.getElementById('set-acc').value = data.settings.bankAccount || '19152210013536';
+        document.getElementById('set-ifsc').value = data.settings.bankIfsc || 'CNRB0011900';
         document.getElementById('set-wa').value = data.settings.ownerWhatsapp || '';
 
+        const ppBadge = document.getElementById('pp-env-badge');
+        ppBadge.textContent = `PhonePe: ${data.settings.phonepeEnv || 'SANDBOX'} (${data.settings.phonepeEnabled ? 'Ready' : 'Keys Pending'})`;
+
+        if (data.eventConfig) {
+          document.getElementById('ev-name').value = data.eventConfig.eventName || '';
+          document.getElementById('ev-venue').value = data.eventConfig.venue || '';
+          document.getElementById('ev-date').value = data.eventConfig.dateLabel || '';
+        }
+        renderInventory(data.tiers || []);
         renderBookings(data.bookings || []);
         loadCoupons();
+      }
+
+      function renderInventory(tiers) {
+        const tbody = document.getElementById('inventory-tbody');
+        tbody.innerHTML = tiers.map((t) => {
+          const rem = Math.max(0, Number(t.capacity || 0) - Number(t.sold || 0));
+          return `
+            <tr data-tier-id="${t.id}">
+              <td><strong>${t.name}</strong></td>
+              <td><input class="form-input inv-price" type="number" min="1" value="${t.price}" style="width:95px;padding:5px 8px;" /></td>
+              <td><input class="form-input inv-cap" type="number" min="0" value="${t.capacity || 0}" style="width:85px;padding:5px 8px;" /></td>
+              <td>${t.sold || 0}</td>
+              <td><strong>${rem}</strong></td>
+              <td><input type="checkbox" class="inv-active" ${t.active !== false ? 'checked' : ''} /></td>
+            </tr>
+          `;
+        }).join('');
       }
 
       async function loadCoupons() {
@@ -327,25 +406,21 @@
         if (!res.ok) return;
         const data = await res.json();
         const tbody = document.getElementById('coupons-tbody');
-        tbody.innerHTML = (data.coupons || [])
-          .map(
-            (c) => `
-            <tr>
-              <td><strong style="color:var(--gold);">${c.code}</strong></td>
-              <td><strong>${c.discountPercent}% OFF</strong></td>
-              <td>${c.usedCount || 0}${c.maxUses ? ' / ' + c.maxUses : ''}</td>
-              <td style="color:var(--text-muted);">${c.note || '—'}</td>
-              <td><span class="status-pill ${c.active ? 'status-APPROVED' : 'status-REJECTED'}">${c.active ? 'ACTIVE' : 'DISABLED'}</span></td>
-              <td>
-                <div style="display:flex;gap:6px;">
-                  <button type="button" class="btn-outline toggle-cp-btn" data-code="${c.code}" style="padding:4px 10px;font-size:0.75rem;">${c.active ? 'Disable' : 'Enable'}</button>
-                  <button type="button" class="btn-outline del-cp-btn" data-code="${c.code}" style="padding:4px 10px;font-size:0.75rem;border-color:#ef4444;color:#fca5a5;">Delete</button>
-                </div>
-              </td>
-            </tr>
-          `
-          )
-          .join('');
+        tbody.innerHTML = (data.coupons || []).map((c) => `
+          <tr>
+            <td><strong style="color:var(--gold);">${c.code}</strong></td>
+            <td><strong>${c.discountPercent}% OFF</strong></td>
+            <td>${c.usedCount || 0}${c.maxUses ? ' / ' + c.maxUses : ''}</td>
+            <td style="color:var(--text-muted);">${c.note || '—'}</td>
+            <td><span class="status-pill ${c.active ? 'status-APPROVED' : 'status-REJECTED'}">${c.active ? 'ACTIVE' : 'DISABLED'}</span></td>
+            <td>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-outline toggle-cp-btn" data-code="${c.code}" style="padding:4px 10px;font-size:0.75rem;">${c.active ? 'Disable' : 'Enable'}</button>
+                <button type="button" class="btn-outline del-cp-btn" data-code="${c.code}" style="padding:4px 10px;font-size:0.75rem;border-color:#ef4444;color:#fca5a5;">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `).join('');
 
         tbody.querySelectorAll('.toggle-cp-btn').forEach((btn) => {
           btn.addEventListener('click', async () => {
@@ -365,42 +440,48 @@
       function renderBookings(bookings) {
         const tbody = document.getElementById('bookings-tbody');
         if (bookings.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No bookings found in this view.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No bookings found.</td></tr>';
           return;
         }
-        tbody.innerHTML = bookings
-          .map((b) => {
-            const itemsStr = b.items.map((i) => `${i.name} × ${i.qty}`).join(', ');
-            const proofCell = b.hasScreenshot || b.utr_number
-              ? `<div><strong>${b.utr_number || 'Screenshot Uploaded'}</strong></div>
-                 ${b.hasScreenshot ? `<button type="button" class="btn-outline view-ss-btn" data-id="${b.id}" style="padding:4px 10px;font-size:0.75rem;margin-top:4px;">View Screenshot</button>` : ''}`
-              : '<span style="color:var(--text-muted);">Awaiting upload</span>';
+        tbody.innerHTML = bookings.map((b) => {
+          const itemsStr = b.items.map((i) => `${i.name} × ${i.qty}`).join(', ');
+          const ticketIdsHtml = (b.tickets || []).length
+            ? `<div style="font-size:0.72rem;color:#fde68a;margin-top:4px;">${b.tickets.map((t) => `${t.ticketId}${t.checkedIn ? ' ✓' : ''}`).join('<br/>')}</div>`
+            : '';
+          const payRef = b.phonepe_transaction_id || b.utr_number || b.merchant_order_id || '';
+          const proofCell = b.hasScreenshot || payRef
+            ? `<div><strong>${payRef || 'Screenshot Uploaded'}</strong></div>
+               <div style="font-size:0.72rem;color:var(--text-muted);">${b.payment_mode || 'UPI'}</div>
+               ${b.hasScreenshot ? `<button type="button" class="btn-outline view-ss-btn" data-id="${b.id}" style="padding:4px 10px;font-size:0.75rem;margin-top:4px;">View Screenshot</button>` : ''}`
+            : '<span style="color:var(--text-muted);">Awaiting payment</span>';
 
-            const actions =
-              b.status === 'PENDING_VERIFICATION'
-                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                     <button type="button" class="btn-gold approve-btn" data-id="${b.id}" style="width:auto;padding:6px 12px;font-size:0.78rem;">Verify &amp; Issue Ticket</button>
-                     <button type="button" class="btn-outline reject-btn" data-id="${b.id}" style="padding:6px 10px;font-size:0.78rem;border-color:#ef4444;color:#fca5a5;">Reject</button>
-                   </div>`
-                : (b.status === 'CONFIRMED' || b.status === 'APPROVED')
-                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                     <a href="${b.ticketUrl}" target="_blank" class="btn-outline" style="padding:5px 10px;font-size:0.75rem;">Open E-Ticket</a>
-                     ${b.whatsappUrl ? `<a href="${b.whatsappUrl}" target="_blank" class="btn-gold" style="width:auto;padding:5px 10px;font-size:0.75rem;text-decoration:none;">📲 WhatsApp</a>` : ''}
-                   </div>`
-                : `<span style="font-size:0.75rem;color:var(--text-muted);">${b.rejection_reason || '—'}</span>`;
+          let actions = '';
+          if (b.status === 'PENDING_VERIFICATION') {
+            actions = `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-gold approve-btn" data-id="${b.id}" style="width:auto;padding:6px 12px;font-size:0.78rem;">Verify &amp; Issue Ticket</button>
+              <button type="button" class="btn-outline reject-btn" data-id="${b.id}" style="padding:6px 10px;font-size:0.78rem;border-color:#ef4444;color:#fca5a5;">Reject</button>
+            </div>`;
+          } else if (b.status === 'CONFIRMED' || b.status === 'APPROVED') {
+            actions = `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <a href="${b.ticketUrl}" target="_blank" class="btn-outline" style="padding:5px 10px;font-size:0.75rem;">E-Ticket</a>
+              ${b.whatsappUrl ? `<a href="${b.whatsappUrl}" target="_blank" class="btn-gold" style="width:auto;padding:5px 10px;font-size:0.75rem;text-decoration:none;">📲 WA</a>` : ''}
+              <button type="button" class="btn-outline refund-btn" data-id="${b.id}" style="padding:5px 10px;font-size:0.75rem;border-color:#f59e0b;color:#fcd34d;">Refund/Cancel</button>
+            </div>`;
+          } else {
+            actions = `<span style="font-size:0.75rem;color:var(--text-muted);">${b.rejection_reason || '—'}</span>`;
+          }
 
-            return `
-              <tr>
-                <td><strong style="color:var(--gold);">${b.id}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${new Date(b.created_at).toLocaleString()}</div></td>
-                <td><strong>${b.booker_name}</strong><div style="font-size:0.78rem;color:var(--text-muted);">${b.booker_phone}<br/>${b.booker_email}</div></td>
-                <td><div>${itemsStr}</div><strong style="color:var(--gold);">₹${b.total_amount.toLocaleString('en-IN')}</strong> (${b.total_guests} guests)</td>
-                <td>${proofCell}</td>
-                <td><span class="status-pill status-${b.status}">${b.status.replace(/_/g, ' ')}</span></td>
-                <td>${actions}</td>
-              </tr>
-            `;
-          })
-          .join('');
+          return `
+            <tr>
+              <td><strong style="color:var(--gold);">${b.id}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${new Date(b.created_at).toLocaleString()}</div>${ticketIdsHtml}</td>
+              <td><strong>${b.booker_name}</strong><div style="font-size:0.78rem;color:var(--text-muted);">${b.booker_phone}<br/>${b.booker_email}${b.guest_names ? `<br/>Guests: ${b.guest_names}` : ''}</div></td>
+              <td><div>${itemsStr}</div><strong style="color:var(--gold);">₹${Number(b.total_amount).toLocaleString('en-IN')}</strong> (${b.total_guests} guests)</td>
+              <td>${proofCell}</td>
+              <td><span class="status-pill status-${b.status}">${b.status.replace(/_/g, ' ')}</span></td>
+              <td>${actions}</td>
+            </tr>
+          `;
+        }).join('');
 
         tbody.querySelectorAll('.view-ss-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -413,14 +494,11 @@
         tbody.querySelectorAll('.approve-btn').forEach((btn) => {
           btn.addEventListener('click', async () => {
             btn.disabled = true;
-            btn.textContent = 'Issuing & Opening WhatsApp...';
+            btn.textContent = 'Issuing Ticket...';
             const res = await fetch(`/api/admin/bookings/${encodeURIComponent(btn.dataset.id)}/approve`, { method: 'POST' });
             const out = await res.json();
-            if (!res.ok) {
-              alert(out.error || 'Approval failed');
-            } else if (out.whatsappUrl) {
-              window.open(out.whatsappUrl, '_blank');
-            }
+            if (!res.ok) alert(out.error || 'Approval failed');
+            else if (out.whatsappUrl) window.open(out.whatsappUrl, '_blank');
             loadDashboard();
           });
         });
@@ -439,7 +517,88 @@
             loadDashboard();
           });
         });
+
+        tbody.querySelectorAll('.refund-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const reason = prompt(`Refund / Cancel booking ${btn.dataset.id}? Enter reason:`, 'Requested by customer');
+            if (reason === null) return;
+            btn.disabled = true;
+            const res = await fetch(`/api/admin/bookings/${encodeURIComponent(btn.dataset.id)}/refund`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ reason }),
+            });
+            const out = await res.json();
+            if (!res.ok) alert(out.error || 'Refund failed');
+            else alert(`Booking ${out.bookingId} updated to ${out.status}.`);
+            loadDashboard();
+          });
+        });
       }
+
+      async function verifyGateInput(raw) {
+        let bookingId = raw;
+        let ticketId = '';
+        let signature = null;
+        if (raw.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(raw);
+            bookingId = parsed.id || '';
+            ticketId = parsed.ticketId || '';
+            signature = parsed.sig || null;
+          } catch {}
+        } else if (raw.toUpperCase().startsWith('TKT-')) {
+          ticketId = raw.toUpperCase();
+        }
+        const res = await fetch('/api/admin/verify-ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bookingId, ticketId, signature, markCheckedIn: true }),
+        });
+        const data = await res.json();
+        const outEl = document.getElementById('gate-result');
+        if (res.ok && data.valid) {
+          outEl.style.color = '#86efac';
+          outEl.innerHTML = `✓ <strong>CHECKED IN</strong><br/>Attendee: <strong>${data.attendeeName}</strong> • Status: ${data.ticketStatus}<br/>ID: ${data.ticketId} (${data.totalGuests} guest(s)) • Time: ${new Date(data.checkedInAt).toLocaleTimeString()}`;
+          loadDashboard();
+        } else {
+          outEl.style.color = '#fca5a5';
+          outEl.innerHTML = `✗ <strong>${data.alreadyCheckedIn ? 'DUPLICATE CHECK-IN BLOCKED' : 'INVALID TICKET'}</strong><br/>${data.error || 'Invalid ticket'}`;
+        }
+      }
+
+      document.getElementById('start-cam-btn').addEventListener('click', async () => {
+        if (typeof Html5Qrcode === 'undefined') {
+          return alert('Camera QR library failed to load. You can still type or paste QR JSON below.');
+        }
+        const readerEl = document.getElementById('qr-reader');
+        readerEl.classList.remove('hidden');
+        document.getElementById('stop-cam-btn').classList.remove('hidden');
+        html5QrScanner = new Html5Qrcode('qr-reader');
+        try {
+          await html5QrScanner.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: 220 },
+            async (decodedText) => {
+              document.getElementById('gate-input').value = decodedText;
+              await verifyGateInput(decodedText);
+              await html5QrScanner.stop().catch(() => {});
+              readerEl.classList.add('hidden');
+              document.getElementById('stop-cam-btn').classList.add('hidden');
+            }
+          );
+        } catch (err) {
+          alert('Camera access failed: ' + err);
+          readerEl.classList.add('hidden');
+          document.getElementById('stop-cam-btn').classList.add('hidden');
+        }
+      });
+
+      document.getElementById('stop-cam-btn').addEventListener('click', async () => {
+        if (html5QrScanner) await html5QrScanner.stop().catch(() => {});
+        document.getElementById('qr-reader').classList.add('hidden');
+        document.getElementById('stop-cam-btn').classList.add('hidden');
+      });
 
       document.getElementById('close-modal-btn').addEventListener('click', () => {
         document.getElementById('screenshot-modal').classList.add('hidden');
@@ -480,6 +639,15 @@
         });
       });
 
+      let searchTimer = null;
+      document.getElementById('search-input').addEventListener('input', (e) => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          currentSearch = e.target.value.trim();
+          loadDashboard();
+        }, 250);
+      });
+
       document.getElementById('settings-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const msgEl = document.getElementById('settings-msg');
@@ -489,40 +657,47 @@
           body: JSON.stringify({
             ownerUpiId: document.getElementById('set-upi').value.trim(),
             ownerName: document.getElementById('set-name').value.trim(),
+            bankAccount: document.getElementById('set-acc').value.trim(),
+            bankIfsc: document.getElementById('set-ifsc').value.trim(),
             ownerWhatsapp: document.getElementById('set-wa').value.trim(),
           }),
         });
         const data = await res.json();
         msgEl.style.color = res.ok ? '#86efac' : '#fca5a5';
-        msgEl.textContent = res.ok ? 'UPI settings updated!' : (data.error || 'Failed to update');
+        msgEl.textContent = res.ok ? 'Payment & Bank settings updated!' : (data.error || 'Failed to update');
+      });
+
+      document.getElementById('event-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msgEl = document.getElementById('ev-msg');
+        const tiers = [];
+        document.querySelectorAll('#inventory-tbody tr').forEach((tr) => {
+          tiers.push({
+            id: tr.dataset.tierId,
+            price: Number(tr.querySelector('.inv-price').value),
+            capacity: Number(tr.querySelector('.inv-cap').value),
+            active: tr.querySelector('.inv-active').checked,
+          });
+        });
+        const res = await fetch('/api/admin/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventName: document.getElementById('ev-name').value.trim(),
+            venue: document.getElementById('ev-venue').value.trim(),
+            dateLabel: document.getElementById('ev-date').value.trim(),
+            tiers,
+          }),
+        });
+        const data = await res.json();
+        msgEl.style.color = res.ok ? '#86efac' : '#fca5a5';
+        msgEl.textContent = res.ok ? 'Event & inventory saved!' : (data.error || 'Failed to save');
+        if (res.ok) loadDashboard();
       });
 
       document.getElementById('gate-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const raw = document.getElementById('gate-input').value.trim();
-        let bookingId = raw;
-        let signature = null;
-        if (raw.startsWith('{')) {
-          try {
-            const parsed = JSON.parse(raw);
-            bookingId = parsed.id;
-            signature = parsed.sig;
-          } catch {}
-        }
-        const res = await fetch('/api/admin/verify-ticket', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ bookingId, signature, markCheckedIn: true }),
-        });
-        const data = await res.json();
-        const outEl = document.getElementById('gate-result');
-        if (res.ok && data.valid) {
-          outEl.style.color = '#86efac';
-          outEl.textContent = `✓ CHECKED IN: ${data.bookerName} (${data.totalGuests} guests) • ${data.bookingId}`;
-        } else {
-          outEl.style.color = '#fca5a5';
-          outEl.textContent = `✗ ${data.error || 'Invalid ticket'}`;
-        }
+        await verifyGateInput(document.getElementById('gate-input').value.trim());
       });
 
       document.getElementById('coupon-create-form').addEventListener('submit', async (e) => {
@@ -538,10 +713,7 @@
           }),
         });
         const data = await res.json();
-        if (!res.ok) {
-          alert(data.error || 'Could not save coupon');
-          return;
-        }
+        if (!res.ok) return alert(data.error || 'Could not save coupon');
         e.target.reset();
         loadCoupons();
       });
@@ -577,9 +749,7 @@
           if (!res.ok) throw new Error(data.error || 'Direct issue failed');
           resEl.style.color = '#86efac';
           resEl.innerHTML = `✓ Issued <strong>${data.bookingId}</strong> (${data.totalGuests} guests) • <a href="${data.ticketUrl}" target="_blank" style="color:var(--gold);font-weight:700;">Open Soft-Copy</a> • <a href="${data.whatsappUrl}" target="_blank" style="color:#4ade80;font-weight:700;">📲 Send on WhatsApp</a>`;
-          if (data.whatsappUrl) {
-            window.open(data.whatsappUrl, '_blank');
-          }
+          if (data.whatsappUrl) window.open(data.whatsappUrl, '_blank');
           e.target.reset();
           loadDashboard();
         } catch (err) {

@@ -7,16 +7,22 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const QRCode = require('qrcode');
-const Razorpay = require('razorpay');
 
 const {
   getSetting,
   setSetting,
+  getEventConfig,
+  saveEventConfig,
+  getTicketTiers,
+  saveTicketTiers,
+  adjustTierSoldCount,
   createBooking,
   getBooking,
   updateBooking,
   findBookingIdByUtr,
-  findBookingIdByPaymentId,
+  findBookingIdByMerchantOrderId,
+  findBookingIdByTransactionId,
+  findBookingIdByTicketId,
   listBookings,
   getStats,
   logAudit,
@@ -31,10 +37,20 @@ const {
   verifyToken,
   signTicket,
   verifyTicketSignature,
+  signAttendeeTicket,
+  verifyAttendeeTicketSignature,
   detectImageMagicBytes,
   parseCookies,
 } = require('./security');
-const { isSmtpConfigured, sendTicketEmail } = require('./mailer');
+const { isSmtpConfigured, sendTicketEmail, sendWhatsAppTicketNotification } = require('./mailer');
+const {
+  getPhonePeEnv,
+  isPhonePeConfigured,
+  createPhonePePayment,
+  getPhonePeOrderStatus,
+  initiatePhonePeRefund,
+  verifyPhonePeWebhookAuth,
+} = require('./phonepe');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -86,69 +102,100 @@ const TICKET_TIERS = {
   },
 };
 
-// Security headers (configured to allow Razorpay Standard Checkout)
+// Security headers (configured for PhonePe Payment Gateway & QR Scanner)
 app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", 'https://checkout.razorpay.com'],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.razorpay.com'],
-        frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
-        connectSrc: ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.phonepe.com'],
+        frameSrc: ["'self'", 'https://*.phonepe.com'],
+        connectSrc: ["'self'", 'https://*.phonepe.com'],
       },
     },
   })
 );
 
-// Razorpay Webhook (uses raw body BEFORE express.json for exact HMAC-SHA256 verification)
-app.post('/api/razorpay-webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+// PhonePe Payment Gateway v2 Webhook (Server-to-Server Callback)
+app.post('/api/phonepe/webhook', express.json({ limit: '200kb' }), async (req, res) => {
   try {
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;
-    if (!webhookSecret) {
-      return res.status(401).json({ error: 'Webhook secret not configured.' });
+    const authResult = verifyPhonePeWebhookAuth(req.headers.authorization || req.headers.Authorization);
+    if (!authResult.ok) {
+      return res.status(401).json({ error: authResult.reason });
     }
 
-    const signature = String(req.headers['x-razorpay-signature'] || '');
-    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
-    const expectedSig = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+    const body = req.body || {};
+    const eventType = String(body.event || body.type || '').trim();
+    const payload = body.payload || {};
+    const merchantOrderId = String(payload.merchantOrderId || '').trim();
+    const state = String(payload.state || '').toUpperCase();
+    const origin = `${req.protocol}://${req.get('host')}`;
 
-    if (!signature || !safeEqual(signature, expectedSig)) {
-      return res.status(400).json({ error: 'Invalid webhook signature.' });
-    }
-
-    const event = JSON.parse(rawBody.toString('utf8'));
-    const eventType = event.event;
-
-    if (eventType === 'payment.captured' || eventType === 'order.paid') {
-      const paymentEntity = event.payload?.payment?.entity || {};
-      const orderEntity = event.payload?.order?.entity || {};
-      const paymentId = paymentEntity.id || '';
-      const orderId = paymentEntity.order_id || orderEntity.id || '';
+    if (eventType === 'checkout.order.completed' || state === 'COMPLETED') {
       const bookingId =
-        paymentEntity.notes?.bookingId ||
-        orderEntity.notes?.bookingId ||
-        orderEntity.receipt ||
-        '';
-
+        payload.metaInfo?.udf1 ||
+        (merchantOrderId ? await findBookingIdByMerchantOrderId(merchantOrderId) : null);
       if (bookingId) {
-        const origin = `${req.protocol}://${req.get('host')}`;
-        await confirmRazorpayBooking({
-          bookingId: String(bookingId).trim().toUpperCase(),
-          razorpay_order_id: orderId,
-          razorpay_payment_id: paymentId,
+        const txnId =
+          payload.paymentDetails?.[0]?.transactionId ||
+          payload.transactionId ||
+          payload.orderId ||
+          merchantOrderId;
+        await confirmPhonePeBooking({
+          bookingId,
+          merchantOrderId,
+          phonepeOrderId: payload.orderId || '',
+          phonepeTransactionId: txnId,
+          paymentMethod: payload.paymentDetails?.[0]?.paymentMode?.type || 'UPI',
           origin,
-          verifiedBy: `RAZORPAY_WEBHOOK_${eventType.toUpperCase()}`,
+          verifiedBy: `PHONEPE_WEBHOOK_${eventType || 'COMPLETED'}`,
+          ipAddress: getClientIp(req),
+        });
+      }
+    } else if (eventType === 'checkout.order.failed' || state === 'FAILED' || state === 'EXPIRED') {
+      const bookingId =
+        payload.metaInfo?.udf1 ||
+        (merchantOrderId ? await findBookingIdByMerchantOrderId(merchantOrderId) : null);
+      if (bookingId) {
+        const existing = await getBooking(bookingId);
+        if (existing && existing.status !== 'CONFIRMED' && existing.status !== 'APPROVED') {
+          await updateBooking(bookingId, {
+            status: 'PAYMENT_FAILED',
+            rejection_reason: payload.errorCode || `PhonePe payment ${state.toLowerCase()}`,
+          });
+          await logAudit({
+            bookingId,
+            action: 'PHONEPE_PAYMENT_FAILED',
+            actor: 'PHONEPE_WEBHOOK',
+            details: `Order: ${merchantOrderId}, State: ${state}`,
+            ipAddress: getClientIp(req),
+          });
+        }
+      }
+    } else if (eventType === 'pg.refund.completed' || eventType === 'pg.refund.failed') {
+      const origOrderId = String(payload.originalMerchantOrderId || '').trim();
+      const bookingId = origOrderId ? await findBookingIdByMerchantOrderId(origOrderId) : null;
+      if (bookingId) {
+        await updateBooking(bookingId, {
+          refund_status: eventType === 'pg.refund.completed' ? 'REFUNDED' : 'REFUND_FAILED',
+          status: eventType === 'pg.refund.completed' ? 'REFUNDED' : undefined,
+        });
+        await logAudit({
+          bookingId,
+          action: eventType.toUpperCase(),
+          actor: 'PHONEPE_WEBHOOK',
+          details: `RefundId: ${payload.merchantRefundId || ''}, State: ${state}`,
           ipAddress: getClientIp(req),
         });
       }
     }
 
-    res.json({ received: true });
+    res.status(200).json({ received: true });
   } catch (err) {
-    console.error('Razorpay webhook error:', err);
+    console.error('PhonePe webhook error:', err);
     res.status(500).json({ error: 'Webhook processing failed.' });
   }
 });
@@ -344,11 +391,13 @@ function buildAllUpiLinks(upiId, ownerName, amount, bookingId) {
   return {
     upiUri: `upi://pay?${qrQuery}`,
     gpayUri: `tez://upi/pay?${qrQuery}`,
+    gpayIosUri: `gpay://upi/pay?${qrQuery}`,
     gpayAndroidIntent: `intent://upi/pay?${qrQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`,
     phonepeUri: `phonepe://pay?${qrQuery}`,
     phonepeAndroidIntent: `intent://pay?${qrQuery}#Intent;scheme=upi;package=com.phonepe.app;end`,
     paytmUri: `paytmmp://pay?${qrQuery}`,
     paytmAndroidIntent: `intent://pay?${qrQuery}#Intent;scheme=upi;package=net.one97.paytm;end`,
+    bhimUri: `upi://pay?${qrQuery}`,
   };
 }
 
@@ -365,35 +414,87 @@ function requireAdmin(req, res, next) {
 
 // ---------- PUBLIC ENDPOINTS ----------
 
-app.get('/api/event-info', (req, res) => {
-  res.json({
-    eventName: 'Malgudi Events — New Year Celebration 2027',
-    venue: 'Hidden Leaf, Shivamogga, Karnataka',
-    dateLabel: 'December 31, 2026 • 7:00 PM Onwards',
-    helplines: ['77958 03100', '82771 65771'],
-    instagram: '@malgudievents_official',
-    razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
-    tiers: Object.values(TICKET_TIERS),
-  });
+app.get('/api/event-info', async (req, res) => {
+  try {
+    const eventConfig = await getEventConfig();
+    const tiersMap = await getTicketTiers();
+    const tiers = Object.values(tiersMap)
+      .filter((t) => t.active !== false)
+      .map((t) => ({
+        ...t,
+        remaining: Math.max(0, Number(t.capacity || 0) - Number(t.sold || 0)),
+      }));
+
+    const ownerUpiId = await getSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl');
+    const ownerName = await getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events');
+    const bankAccount = await getSetting('bank_account', '19152210013536');
+    const bankIfsc = await getSetting('bank_ifsc', 'CNRB0011900');
+
+    res.json({
+      ...eventConfig,
+      phonepeEnabled: isPhonePeConfigured(),
+      phonepeEnv: getPhonePeEnv(),
+      upiId: ownerUpiId,
+      ownerName,
+      bankDetails: {
+        accountNumber: bankAccount,
+        ifsc: bankIfsc,
+        upiId: ownerUpiId,
+        accountName: ownerName,
+      },
+      tiers,
+    });
+  } catch (err) {
+    console.error('Error loading event-info:', err);
+    res.status(500).json({ error: 'Could not load event info.' });
+  }
 });
 
-function getRazorpayClient() {
-  const keyId = process.env.RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keyId || !keySecret) {
-    return null;
+/**
+ * Generate unique per-attendee Ticket IDs & HMAC-SHA256 QR signatures for every guest in a booking.
+ */
+function generateAttendeeTickets(booking, items) {
+  const guestList = String(booking.guest_names || '')
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const tickets = [];
+  let guestCursor = 0;
+
+  for (const item of items) {
+    const totalForTier = Number(item.qty || 1) * Number(item.guestsPerUnit || 1);
+    for (let i = 0; i < totalForTier; i++) {
+      const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
+      const ticketId = `TKT-${booking.id.replace('ME27-', '')}-${String(tickets.length + 1).padStart(2, '0')}-${rand}`;
+      const attendeeName =
+        tickets.length === 0
+          ? booking.booker_name
+          : guestList[guestCursor++] || `Guest ${tickets.length + 1} (${booking.booker_name})`;
+      tickets.push({
+        ticketId,
+        attendeeName,
+        tierId: item.tierId,
+        tierName: item.name,
+        qrSignature: signAttendeeTicket(ticketId, booking.id, booking.booker_phone),
+        checkedIn: false,
+        checkedInAt: null,
+      });
+    }
   }
-  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+  return tickets;
 }
 
 /**
- * Shared idempotent confirmation helper for Razorpay signature verification & webhooks.
- * Prevents duplicate payments and duplicate ticket issuance.
+ * Shared idempotent confirmation helper for PhonePe verification, webhooks, & direct approval.
+ * Prevents duplicate payment processing and duplicate ticket issuance.
  */
-async function confirmRazorpayBooking({
+async function confirmPhonePeBooking({
   bookingId,
-  razorpay_order_id,
-  razorpay_payment_id,
+  merchantOrderId,
+  phonepeOrderId,
+  phonepeTransactionId,
+  paymentMethod = 'UPI',
   origin,
   verifiedBy,
   ipAddress,
@@ -402,20 +503,20 @@ async function confirmRazorpayBooking({
   const booking = await getBooking(cleanId);
   if (!booking) return null;
 
-  // Prevent duplicate payment ID reuse across different bookings
-  if (razorpay_payment_id) {
-    const existingBookingId = await findBookingIdByPaymentId(razorpay_payment_id);
-    if (existingBookingId && existingBookingId !== booking.id) {
-      const err = new Error('This Razorpay payment ID has already been used for another booking.');
+  if (phonepeTransactionId) {
+    const existingByTxn = await findBookingIdByTransactionId(phonepeTransactionId);
+    if (existingByTxn && existingByTxn !== booking.id) {
+      const err = new Error('This PhonePe transaction ID has already been used for another booking.');
       err.statusCode = 409;
       throw err;
     }
   }
 
+  const eventConfig = await getEventConfig();
   const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
   const pdfUrl = `${origin}/api/bookings/${encodeURIComponent(booking.id)}/pdf?phone=${encodeURIComponent(booking.booker_phone)}`;
 
-  // Idempotency: if already CONFIRMED/APPROVED, return existing ticket without re-issuing or re-emailing
+  // Idempotency: if already CONFIRMED/APPROVED, return existing tickets without re-issuing or re-emailing
   if (booking.status === 'CONFIRMED' || booking.status === 'APPROVED') {
     const qrPayload = JSON.stringify({ id: booking.id, sig: booking.ticket_signature });
     const ticketQrDataUrl = await QRCode.toDataURL(qrPayload, {
@@ -426,6 +527,7 @@ async function confirmRazorpayBooking({
     return {
       duplicate: true,
       booking,
+      tickets: booking.tickets || [],
       ticketUrl,
       pdfUrl,
       ticketQrDataUrl,
@@ -434,29 +536,46 @@ async function confirmRazorpayBooking({
     };
   }
 
+  const items = JSON.parse(booking.items_json || '[]');
+  const tickets = Array.isArray(booking.tickets) && booking.tickets.length > 0
+    ? booking.tickets
+    : generateAttendeeTickets(booking, items);
+
   const ticketSignature = signTicket(booking.id, booking.booker_phone, booking.total_amount);
   const now = new Date().toISOString();
   const updatedBooking = await updateBooking(booking.id, {
     status: 'CONFIRMED',
-    payment_mode: 'RAZORPAY',
-    razorpay_order_id: razorpay_order_id || booking.razorpay_order_id,
-    razorpay_payment_id,
-    utr_number: razorpay_payment_id,
+    payment_mode: 'PHONEPE',
+    payment_method: paymentMethod,
+    merchant_order_id: merchantOrderId || booking.merchant_order_id,
+    phonepe_order_id: phonepeOrderId || booking.phonepe_order_id,
+    phonepe_transaction_id: phonepeTransactionId || merchantOrderId,
+    utr_number: phonepeTransactionId || merchantOrderId,
     verified_at: now,
     verified_by: verifiedBy,
     ticket_signature: ticketSignature,
+    tickets,
     rejection_reason: null,
   });
 
+  await adjustTierSoldCount(items, 1);
+
   let emailResult = { sent: false };
   try {
-    emailResult = await sendTicketEmail(updatedBooking, ticketUrl);
+    emailResult = await sendTicketEmail(updatedBooking, ticketUrl, eventConfig);
   } catch (mailErr) {
-    console.error('Razorpay ticket email warning:', mailErr.message);
+    console.error('PhonePe ticket email warning:', mailErr.message);
   }
 
   const waMsg = buildWhatsAppTicketMessage(updatedBooking, ticketUrl);
   const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waMsg);
+  let whatsappCloudResult = { sent: false, mode: 'wa_me_link' };
+  try {
+    whatsappCloudResult = await sendWhatsAppTicketNotification(updatedBooking, ticketUrl, eventConfig);
+  } catch (waErr) {
+    console.error('WhatsApp notification warning:', waErr.message);
+  }
+
   const qrPayload = JSON.stringify({ id: booking.id, sig: ticketSignature });
   const ticketQrDataUrl = await QRCode.toDataURL(qrPayload, {
     width: 260,
@@ -466,161 +585,238 @@ async function confirmRazorpayBooking({
 
   await logAudit({
     bookingId: booking.id,
-    action: 'RAZORPAY_PAYMENT_CONFIRMED',
+    action: 'PHONEPE_PAYMENT_CONFIRMED',
     actor: booking.booker_phone,
-    details: `Order: ${razorpay_order_id}, Payment: ${razorpay_payment_id}, By: ${verifiedBy}`,
+    details: `MerchantOrder: ${merchantOrderId}, Txn: ${phonepeTransactionId}, By: ${verifiedBy}`,
     ipAddress,
   });
 
   return {
     duplicate: false,
     booking: updatedBooking,
+    tickets,
     ticketUrl,
     pdfUrl,
     ticketQrDataUrl,
     whatsappUrl,
+    whatsappCloudResult,
     emailResult,
   };
 }
 
-// Razorpay Step 1: Create Order
-app.post('/api/create-order', bookingInitLimiter, async (req, res) => {
+// PhonePe Step 1: Initiate Payment Session (Official Checkout v2 API)
+app.post('/api/phonepe/initiate', bookingInitLimiter, async (req, res) => {
   try {
-    const razorpay = getRazorpayClient();
-    if (!razorpay) {
-      return res.status(401).json({ error: 'Razorpay credentials not configured on server.' });
+    if (!isPhonePeConfigured()) {
+      return res.status(503).json({
+        error: 'PhonePe Payment Gateway credentials are not configured on the server. Please use Direct UPI / Bank Transfer below or configure PHONEPE_CLIENT_ID & PHONEPE_CLIENT_SECRET.',
+        phonepeConfigured: false,
+      });
     }
 
-    const { amount, currency = 'INR', receipt, bookingId } = req.body || {};
-    let amountPaise = Number(amount);
-    let cleanBookingId = '';
-
-    // If tied to a booking, enforce authoritative server-side booking amount & prevent duplicate payment
-    if (bookingId) {
-      cleanBookingId = String(bookingId).trim().toUpperCase();
-      const booking = await getBooking(cleanBookingId);
-      if (!booking) {
-        return res.status(404).json({ error: 'Booking not found.' });
-      }
-      if (booking.status === 'CONFIRMED' || booking.status === 'APPROVED') {
-        return res.status(409).json({ error: 'This booking is already paid and confirmed.' });
-      }
-      amountPaise = Math.round(Number(booking.total_amount) * 100);
+    const { bookingId } = req.body || {};
+    const cleanId = String(bookingId || '').trim().toUpperCase();
+    const booking = await getBooking(cleanId);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking ID not found.' });
+    }
+    if (booking.status === 'CONFIRMED' || booking.status === 'APPROVED') {
+      return res.status(409).json({ error: 'Booking is already confirmed.' });
     }
 
-    if (!Number.isInteger(amountPaise) || amountPaise < 100) {
-      return res.status(400).json({ error: 'Amount must be at least 100 paise (₹1).' });
-    }
+    const merchantOrderId = `PP_${booking.id}_${Date.now().toString(36).toUpperCase()}`;
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const redirectUrl = `${origin}/api/phonepe/callback?merchantOrderId=${encodeURIComponent(merchantOrderId)}&bookingId=${encodeURIComponent(booking.id)}`;
 
-    const order = await razorpay.orders.create({
-      amount: amountPaise,
-      currency: String(currency || 'INR').toUpperCase(),
-      receipt: String(receipt || cleanBookingId || `rcpt_${Date.now()}`).slice(0, 40),
-      payment_capture: 1,
-      notes: cleanBookingId ? { bookingId: cleanBookingId } : undefined,
+    const ppRes = await createPhonePePayment({
+      merchantOrderId,
+      amountPaise: Math.round(Number(booking.total_amount) * 100),
+      redirectUrl,
+      message: `Malgudi Events (${booking.id})`,
+      expireAfterSeconds: 1200,
+      metaInfo: {
+        udf1: booking.id,
+        udf2: booking.booker_phone,
+        udf3: booking.booker_email,
+      },
     });
 
-    if (cleanBookingId) {
-      await updateBooking(cleanBookingId, {
-        razorpay_order_id: order.id,
+    await updateBooking(booking.id, {
+      status: 'PAYMENT_PENDING',
+      payment_mode: 'PHONEPE',
+      merchant_order_id: merchantOrderId,
+      phonepe_order_id: ppRes.orderId,
+    });
+
+    await logAudit({
+      bookingId: booking.id,
+      action: 'PHONEPE_PAYMENT_INITIATED',
+      actor: booking.booker_phone,
+      details: `MerchantOrder: ${merchantOrderId}, PhonePeOrder: ${ppRes.orderId}, Env: ${getPhonePeEnv()}`,
+      ipAddress: getClientIp(req),
+    });
+
+    res.json({
+      ok: true,
+      bookingId: booking.id,
+      merchantOrderId,
+      phonepeOrderId: ppRes.orderId,
+      redirectUrl: ppRes.redirectUrl,
+      env: getPhonePeEnv(),
+    });
+  } catch (err) {
+    console.error('PhonePe initiate error:', err);
+    res.status(err.statusCode || 500).json({
+      error: err.message || 'Failed to initiate PhonePe payment.',
+    });
+  }
+});
+
+// PhonePe Step 2: Browser Redirect Callback (ALWAYS verifies via server-side Order Status API v2)
+app.get('/api/phonepe/callback', async (req, res) => {
+  try {
+    const merchantOrderId = String(req.query.merchantOrderId || '').trim();
+    const bookingIdParam = String(req.query.bookingId || '').trim().toUpperCase();
+
+    if (!merchantOrderId) {
+      return res.redirect('/payment-failed.html?reason=' + encodeURIComponent('Missing merchantOrderId in callback.'));
+    }
+
+    const mappedBookingId = (await findBookingIdByMerchantOrderId(merchantOrderId)) || bookingIdParam;
+    const booking = mappedBookingId ? await getBooking(mappedBookingId) : null;
+    if (!booking) {
+      return res.redirect('/payment-failed.html?reason=' + encodeURIComponent('Booking not found for transaction.'));
+    }
+
+    const statusData = await getPhonePeOrderStatus(merchantOrderId);
+    const state = String(statusData.state || '').toUpperCase();
+
+    if (state === 'COMPLETED') {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const txnId =
+        statusData.paymentDetails?.[0]?.transactionId ||
+        statusData.orderId ||
+        merchantOrderId;
+
+      await confirmPhonePeBooking({
+        bookingId: booking.id,
+        merchantOrderId,
+        phonepeOrderId: statusData.orderId || booking.phonepe_order_id,
+        phonepeTransactionId: txnId,
+        paymentMethod: statusData.paymentDetails?.[0]?.paymentMode?.type || 'UPI',
+        origin,
+        verifiedBy: 'PHONEPE_STATUS_API_CALLBACK',
+        ipAddress: getClientIp(req),
+      });
+
+      return res.redirect(
+        `/payment-success.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`
+      );
+    }
+
+    if (state === 'FAILED' || state === 'EXPIRED') {
+      await updateBooking(booking.id, {
+        status: 'PAYMENT_FAILED',
+        rejection_reason: statusData.errorCode || `Payment ${state.toLowerCase()}`,
+      });
+      return res.redirect(
+        `/payment-failed.html?id=${encodeURIComponent(booking.id)}&reason=${encodeURIComponent(`PhonePe payment ${state.toLowerCase()}.`)}`
+      );
+    }
+
+    await updateBooking(booking.id, { status: 'PAYMENT_PENDING' });
+    return res.redirect(
+      `/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`
+    );
+  } catch (err) {
+    console.error('PhonePe callback error:', err);
+    return res.redirect('/payment-failed.html?reason=' + encodeURIComponent(err.message || 'Verification error.'));
+  }
+});
+
+// PhonePe Step 3: Server-Side Order Status Verification Endpoint
+app.get('/api/phonepe/status/:merchantOrderId', async (req, res) => {
+  try {
+    const merchantOrderId = String(req.params.merchantOrderId || '').trim();
+    if (!merchantOrderId) {
+      return res.status(400).json({ error: 'merchantOrderId is required.' });
+    }
+
+    const bookingId = await findBookingIdByMerchantOrderId(merchantOrderId);
+    if (!bookingId) {
+      return res.status(404).json({ error: 'Transaction reference not found.' });
+    }
+    const booking = await getBooking(bookingId);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found.' });
+    }
+
+    if (booking.status === 'CONFIRMED' || booking.status === 'APPROVED') {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      return res.json({
+        verified: true,
+        state: 'COMPLETED',
+        bookingId: booking.id,
+        status: booking.status,
+        ticketUrl: `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`,
+      });
+    }
+
+    const statusData = await getPhonePeOrderStatus(merchantOrderId);
+    const state = String(statusData.state || '').toUpperCase();
+
+    if (state === 'COMPLETED') {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const txnId =
+        statusData.paymentDetails?.[0]?.transactionId ||
+        statusData.orderId ||
+        merchantOrderId;
+
+      const confirmed = await confirmPhonePeBooking({
+        bookingId: booking.id,
+        merchantOrderId,
+        phonepeOrderId: statusData.orderId || booking.phonepe_order_id,
+        phonepeTransactionId: txnId,
+        paymentMethod: statusData.paymentDetails?.[0]?.paymentMode?.type || 'UPI',
+        origin,
+        verifiedBy: 'PHONEPE_STATUS_API_POLL',
+        ipAddress: getClientIp(req),
+      });
+
+      return res.json({
+        verified: true,
+        state: 'COMPLETED',
+        bookingId: booking.id,
+        status: 'CONFIRMED',
+        tickets: confirmed.tickets,
+        ticketUrl: confirmed.ticketUrl,
+        pdfUrl: confirmed.pdfUrl,
+        whatsappUrl: confirmed.whatsappUrl,
+      });
+    }
+
+    if (state === 'FAILED' || state === 'EXPIRED') {
+      await updateBooking(booking.id, {
+        status: 'PAYMENT_FAILED',
+        rejection_reason: statusData.errorCode || `Payment ${state.toLowerCase()}`,
+      });
+      return res.json({
+        verified: false,
+        state,
+        bookingId: booking.id,
+        status: 'PAYMENT_FAILED',
       });
     }
 
     res.json({
-      order_id: order.id,
-      amount: order.amount,
-      currency: order.currency,
+      verified: false,
+      state: state || 'PENDING',
+      bookingId: booking.id,
+      status: 'PAYMENT_PENDING',
     });
   } catch (err) {
-    const statusCode = err?.statusCode || err?.error?.statusCode;
-    if (statusCode === 401) {
-      return res.status(401).json({ error: 'Razorpay authentication failed. Check RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET.' });
-    }
-    console.error('Razorpay create-order error:', err);
-    res.status(500).json({ error: err?.error?.description || 'Failed to create Razorpay order.' });
-  }
-});
-
-// Razorpay Step 3: Verify Payment Signature
-app.post('/api/verify-payment', async (req, res) => {
-  try {
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
-    if (!keySecret) {
-      return res.status(401).json({ error: 'Razorpay secret not configured on server.' });
-    }
-
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, bookingId } = req.body || {};
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return res.status(400).json({ error: 'Missing razorpay_order_id, razorpay_payment_id, or razorpay_signature.' });
-    }
-
-    const expectedSignature = crypto
-      .createHmac('sha256', keySecret)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest('hex');
-
-    if (!safeEqual(String(razorpay_signature), expectedSignature)) {
-      return res.status(400).json({ verified: false, error: 'Invalid payment signature. Payment not verified.' });
-    }
-
-    // Confirm payment capture with Razorpay API before confirming booking
-    const isLiveMode = String(process.env.RAZORPAY_KEY_ID || '').startsWith('rzp_live_');
-    const isSyntheticTestId = !isLiveMode && String(razorpay_payment_id).startsWith('pay_test_');
-    if (!isSyntheticTestId) {
-      const razorpay = getRazorpayClient();
-      if (razorpay) {
-        const payment = await razorpay.payments.fetch(razorpay_payment_id);
-        if (!payment || payment.order_id !== razorpay_order_id) {
-          return res.status(400).json({ verified: false, error: 'Payment does not match the Razorpay order.' });
-        }
-        if (payment.status === 'authorized') {
-          await razorpay.payments.capture(razorpay_payment_id, payment.amount, payment.currency);
-        } else if (payment.status !== 'captured') {
-          return res.status(402).json({
-            verified: false,
-            error: `Payment is not captured yet (status: ${payment.status}). Booking not confirmed.`,
-          });
-        }
-      }
-    }
-
-    const result = {
-      ok: true,
-      verified: true,
-      razorpay_order_id,
-      razorpay_payment_id,
-    };
-
-    if (bookingId) {
-      const origin = `${req.protocol}://${req.get('host')}`;
-      const confirmed = await confirmRazorpayBooking({
-        bookingId,
-        razorpay_order_id,
-        razorpay_payment_id,
-        origin,
-        verifiedBy: 'RAZORPAY_SIGNATURE_VERIFIED',
-        ipAddress: getClientIp(req),
-      });
-
-      if (confirmed) {
-        result.bookingId = confirmed.booking.id;
-        result.status = confirmed.booking.status;
-        result.duplicate = confirmed.duplicate;
-        result.ticketUrl = confirmed.ticketUrl;
-        result.pdfUrl = confirmed.pdfUrl;
-        result.ticketQrDataUrl = confirmed.ticketQrDataUrl;
-        result.whatsappUrl = confirmed.whatsappUrl;
-        result.emailResult = confirmed.emailResult;
-      }
-    }
-
-    res.json(result);
-  } catch (err) {
-    if (err.statusCode === 409) {
-      return res.status(409).json({ verified: false, error: err.message });
-    }
-    console.error('Razorpay verify-payment error:', err);
-    res.status(500).json({ error: 'Payment verification failed.' });
+    console.error('PhonePe status check error:', err);
+    res.status(err.statusCode || 500).json({ error: err.message || 'Status check failed.' });
   }
 });
 
@@ -640,8 +836,9 @@ app.get('/api/bookings/:bookingId/pdf', async (req, res) => {
       return res.status(403).json({ error: 'Ticket is not confirmed yet.' });
     }
 
+    const eventConfig = await getEventConfig();
     const { generateTicketPdfBuffer } = require('./pdf');
-    const pdfBuffer = await generateTicketPdfBuffer(booking);
+    const pdfBuffer = await generateTicketPdfBuffer(booking, eventConfig);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${booking.id}-Malgudi-NY2027.pdf"`);
     res.send(pdfBuffer);
@@ -723,12 +920,19 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
     let subtotalAmount = 0;
     let totalGuests = 0;
     const normalizedItems = [];
+    const tiersMap = await getTicketTiers();
 
     for (const rawItem of items) {
-      const tier = TICKET_TIERS[rawItem?.tierId];
+      const tier = tiersMap[rawItem?.tierId];
       const qty = Number(rawItem?.qty);
-      if (!tier || !Number.isInteger(qty) || qty < 1 || qty > 20) {
+      if (!tier || tier.active === false || !Number.isInteger(qty) || qty < 1 || qty > 20) {
         return res.status(400).json({ error: 'Invalid ticket selection or quantity (1-20).' });
+      }
+      const remaining = Math.max(0, Number(tier.capacity || 0) - Number(tier.sold || 0));
+      if (tier.capacity && qty > remaining) {
+        return res.status(409).json({
+          error: `Only ${remaining} ${tier.name} pass(es) remaining in inventory.`,
+        });
       }
       subtotalAmount += tier.price * qty;
       totalGuests += tier.guestsPerUnit * qty;
@@ -792,6 +996,8 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
 
     const ownerUpiId = await getSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl');
     const ownerName = await getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events');
+    const bankAccount = await getSetting('bank_account', '19152210013536');
+    const bankIfsc = await getSetting('bank_ifsc', 'CNRB0011900');
     const upiLinks = buildAllUpiLinks(ownerUpiId, ownerName, totalAmount, bookingId);
     const upiQrDataUrl = await QRCode.toDataURL(upiLinks.upiUri, {
       width: 280,
@@ -821,11 +1027,19 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
       items: normalizedItems,
       expiresAt: expiresAt.toISOString(),
       paymentToken,
+      phonepeEnabled: isPhonePeConfigured(),
+      phonepeEnv: getPhonePeEnv(),
       upi: {
         upiId: ownerUpiId,
         ownerName,
         ...upiLinks,
         qrDataUrl: upiQrDataUrl,
+      },
+      bankDetails: {
+        accountNumber: bankAccount,
+        ifsc: bankIfsc,
+        upiId: ownerUpiId,
+        accountName: ownerName,
       },
     });
   } catch (err) {
@@ -1212,11 +1426,13 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
       totalAmount: booking.total_amount,
       status: booking.status,
       utrNumber: booking.utr_number,
-      razorpayPaymentId: booking.razorpay_payment_id,
+      merchantOrderId: booking.merchant_order_id || null,
+      phonepeTransactionId: booking.phonepe_transaction_id || null,
       paymentSubmittedAt: booking.payment_submitted_at,
       verifiedAt: booking.verified_at,
       rejectionReason: booking.rejection_reason,
       checkedIn: Boolean(booking.checked_in),
+      checkedInAt: booking.checked_in_at || null,
       createdAt: booking.created_at,
     };
 
@@ -1231,7 +1447,8 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
         color: { dark: '#1a0a0e', light: '#ffffff' },
       });
       response.ticketSignature = booking.ticket_signature;
-      response.paymentMode = booking.payment_mode || 'RAZORPAY';
+      response.paymentMode = booking.payment_mode || 'PHONEPE';
+      response.tickets = booking.tickets || [];
 
       const origin = `${req.protocol}://${req.get('host')}`;
       const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
@@ -1294,22 +1511,49 @@ app.post('/api/admin/logout', (req, res) => {
 
 app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
   const statusFilter = req.query.status || 'ALL';
-  const rows = await listBookings(statusFilter);
+  const search = String(req.query.search || '').trim().toLowerCase();
+  let rows = await listBookings(statusFilter);
+  if (search) {
+    rows = rows.filter((b) => {
+      const ticketMatch = Array.isArray(b.tickets)
+        ? b.tickets.some((t) => String(t.ticketId || '').toLowerCase().includes(search) || String(t.attendeeName || '').toLowerCase().includes(search))
+        : false;
+      return (
+        String(b.id || '').toLowerCase().includes(search) ||
+        String(b.booker_name || '').toLowerCase().includes(search) ||
+        String(b.booker_phone || '').toLowerCase().includes(search) ||
+        String(b.booker_email || '').toLowerCase().includes(search) ||
+        String(b.utr_number || '').toLowerCase().includes(search) ||
+        String(b.merchant_order_id || '').toLowerCase().includes(search) ||
+        String(b.phonepe_transaction_id || '').toLowerCase().includes(search) ||
+        ticketMatch
+      );
+    });
+  }
+
   const stats = await getStats();
+  const eventConfig = await getEventConfig();
+  const tiersMap = await getTicketTiers();
 
   res.json({
     stats,
+    eventConfig,
+    tiers: Object.values(tiersMap),
     settings: {
       ownerUpiId: await getSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl'),
       ownerName: await getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events'),
       ownerWhatsapp: await getSetting('owner_whatsapp', process.env.OWNER_WHATSAPP || '917795803100'),
+      bankAccount: await getSetting('bank_account', '19152210013536'),
+      bankIfsc: await getSetting('bank_ifsc', 'CNRB0011900'),
       smtpConfigured: isSmtpConfigured(),
+      phonepeEnabled: isPhonePeConfigured(),
+      phonepeEnv: getPhonePeEnv(),
     },
     bookings: rows.map((r) => {
       const origin = `${req.protocol}://${req.get('host')}`;
       const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(r.id)}&phone=${encodeURIComponent(r.booker_phone)}`;
       const whatsappUrl =
-        r.status === 'APPROVED'
+        r.status === 'APPROVED' || r.status === 'CONFIRMED'
           ? buildWhatsAppUrl(r.booker_phone, buildWhatsAppTicketMessage(r, ticketUrl))
           : null;
       return {
@@ -1317,12 +1561,165 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
         screenshot_base64: undefined, // keep dashboard payload light
         hasScreenshot: Boolean(r.screenshot_base64),
         items: JSON.parse(r.items_json),
+        tickets: r.tickets || [],
         checkedIn: Boolean(r.checked_in),
         ticketUrl,
         whatsappUrl,
       };
     }),
   });
+});
+
+// CSV Export of all bookings & attendee tickets
+app.get('/api/admin/export-csv', requireAdmin, async (req, res) => {
+  const statusFilter = req.query.status || 'ALL';
+  const rows = await listBookings(statusFilter);
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers = [
+    'Booking ID',
+    'Status',
+    'Booker Name',
+    'Phone',
+    'Email',
+    'Co-Guests',
+    'Total Guests',
+    'Amount (INR)',
+    'Payment Mode',
+    'PhonePe / UTR Ref',
+    'Merchant Order ID',
+    'Ticket IDs',
+    'Checked In',
+    'Checked In At',
+    'Created At',
+  ];
+  const lines = [headers.map(esc).join(',')];
+  for (const r of rows) {
+    const tIds = Array.isArray(r.tickets) ? r.tickets.map((t) => t.ticketId).join('; ') : '';
+    lines.push(
+      [
+        r.id,
+        r.status,
+        r.booker_name,
+        r.booker_phone,
+        r.booker_email,
+        r.guest_names || '',
+        r.total_guests,
+        r.total_amount,
+        r.payment_mode || 'UPI',
+        r.phonepe_transaction_id || r.utr_number || '',
+        r.merchant_order_id || '',
+        tIds,
+        r.checked_in ? 'YES' : 'NO',
+        r.checked_in_at || '',
+        r.created_at,
+      ]
+        .map(esc)
+        .join(',')
+    );
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="malgudi-bookings-export.csv"');
+  res.send(lines.join('\n'));
+});
+
+// Event & Ticket Inventory Management
+app.post('/api/admin/event', requireAdmin, async (req, res) => {
+  try {
+    const { eventName, venue, dateLabel, tiers } = req.body || {};
+    const patch = {};
+    if (eventName && String(eventName).trim().length >= 3) patch.eventName = String(eventName).trim().slice(0, 120);
+    if (venue && String(venue).trim().length >= 3) patch.venue = String(venue).trim().slice(0, 120);
+    if (dateLabel && String(dateLabel).trim().length >= 3) patch.dateLabel = String(dateLabel).trim().slice(0, 120);
+
+    const updatedEvent = await saveEventConfig(patch);
+
+    if (Array.isArray(tiers)) {
+      const currentTiers = await getTicketTiers();
+      for (const t of tiers) {
+        if (!t?.id || !currentTiers[t.id]) continue;
+        if (Number.isFinite(Number(t.price)) && Number(t.price) >= 1) {
+          currentTiers[t.id].price = Math.round(Number(t.price));
+        }
+        if (Number.isFinite(Number(t.capacity)) && Number(t.capacity) >= 0) {
+          currentTiers[t.id].capacity = Math.round(Number(t.capacity));
+        }
+        if (typeof t.active === 'boolean') {
+          currentTiers[t.id].active = t.active;
+        }
+      }
+      await saveTicketTiers(currentTiers);
+    }
+
+    await logAudit({
+      action: 'EVENT_INVENTORY_UPDATED',
+      actor: req.adminUser,
+      details: `${updatedEvent.eventName}`,
+      ipAddress: getClientIp(req),
+    });
+
+    res.json({ ok: true, eventConfig: updatedEvent, tiers: Object.values(await getTicketTiers()) });
+  } catch (err) {
+    console.error('Error updating event/inventory:', err);
+    res.status(500).json({ error: 'Failed to update event & inventory.' });
+  }
+});
+
+// Refund & Cancellation Management (supports PhonePe Refund API v2 & manual cancellation)
+app.post('/api/admin/bookings/:bookingId/refund', requireAdmin, async (req, res) => {
+  try {
+    const bookingId = String(req.params.bookingId || '').trim().toUpperCase();
+    const reason = String(req.body?.reason || 'Cancelled & refunded by organizer').trim().slice(0, 200);
+    const booking = await getBooking(bookingId);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found.' });
+    }
+    if (booking.status === 'REFUNDED' || booking.status === 'CANCELLED') {
+      return res.status(409).json({ error: `Booking is already ${booking.status}.` });
+    }
+
+    let phonepeRefund = null;
+    if (booking.payment_mode === 'PHONEPE' && booking.merchant_order_id && isPhonePeConfigured()) {
+      const merchantRefundId = `REF_${booking.id}_${Date.now().toString(36).toUpperCase()}`.slice(0, 63);
+      phonepeRefund = await initiatePhonePeRefund({
+        merchantRefundId,
+        originalMerchantOrderId: booking.merchant_order_id,
+        amountPaise: Math.round(Number(booking.total_amount) * 100),
+      });
+    }
+
+    const wasConfirmed = booking.status === 'CONFIRMED' || booking.status === 'APPROVED';
+    if (wasConfirmed) {
+      await adjustTierSoldCount(JSON.parse(booking.items_json || '[]'), -1);
+    }
+
+    const nextStatus = phonepeRefund || wasConfirmed ? 'REFUNDED' : 'CANCELLED';
+    await updateBooking(booking.id, {
+      status: nextStatus,
+      refund_status: phonepeRefund ? phonepeRefund.state || 'PENDING' : nextStatus,
+      phonepe_refund_id: phonepeRefund?.refundId || null,
+      rejection_reason: reason,
+      refunded_at: new Date().toISOString(),
+      refunded_by: req.adminUser,
+    });
+
+    await logAudit({
+      bookingId: booking.id,
+      action: 'BOOKING_REFUNDED_CANCELLED',
+      actor: req.adminUser,
+      details: `${nextStatus}: ${reason}`,
+      ipAddress: getClientIp(req),
+    });
+
+    res.json({
+      ok: true,
+      bookingId: booking.id,
+      status: nextStatus,
+      phonepeRefund,
+    });
+  } catch (err) {
+    console.error('Refund error:', err);
+    res.status(err.statusCode || 500).json({ error: err.message || 'Refund failed.' });
+  }
 });
 
 // Serve uploaded payment screenshot ONLY to authenticated Owner
@@ -1382,6 +1779,10 @@ app.post('/api/admin/bookings/direct-issue', requireAdmin, async (req, res) => {
     const bookingId = generateBookingId();
     const now = new Date().toISOString();
     const ticketSignature = signTicket(bookingId, cleanPhone, totalAmount);
+    const tickets = generateAttendeeTickets(
+      { id: bookingId, booker_name: cleanName, booker_phone: cleanPhone, guest_names: cleanGuests },
+      normalizedItems
+    );
 
     const booking = await createBooking({
       id: bookingId,
@@ -1402,11 +1803,14 @@ app.post('/api/admin/bookings/direct-issue', requireAdmin, async (req, res) => {
       verified_by: req.adminUser,
       rejection_reason: null,
       ticket_signature: ticketSignature,
+      tickets,
       checked_in: 0,
       checked_in_at: null,
       expires_at: now,
       created_at: now,
     });
+    await updateBooking(bookingId, { tickets });
+    await adjustTierSoldCount(normalizedItems, 1);
 
     const origin = `${req.protocol}://${req.get('host')}`;
     const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(cleanPhone)}`;
@@ -1470,21 +1874,29 @@ app.post('/api/admin/bookings/:bookingId/approve', requireAdmin, async (req, res
 
     const ticketSignature = signTicket(booking.id, booking.booker_phone, booking.total_amount);
     const verifiedAt = new Date().toISOString();
+    const items = JSON.parse(booking.items_json || '[]');
+    const tickets = Array.isArray(booking.tickets) && booking.tickets.length > 0
+      ? booking.tickets
+      : generateAttendeeTickets(booking, items);
 
     const updatedBooking = await updateBooking(bookingId, {
       status: 'APPROVED',
       verified_at: verifiedAt,
       verified_by: req.adminUser,
       ticket_signature: ticketSignature,
+      tickets,
       rejection_reason: null,
     });
 
+    await adjustTierSoldCount(items, 1);
+
+    const eventConfig = await getEventConfig();
     const origin = `${req.protocol}://${req.get('host')}`;
     const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(booking.booker_phone)}`;
 
     let emailResult = { sent: false };
     try {
-      emailResult = await sendTicketEmail(updatedBooking, ticketUrl);
+      emailResult = await sendTicketEmail(updatedBooking, ticketUrl, eventConfig);
     } catch (mailErr) {
       console.error('Email dispatch warning:', mailErr.message);
       emailResult = { sent: false, reason: mailErr.message };
@@ -1555,12 +1967,14 @@ app.post('/api/admin/bookings/:bookingId/reject', requireAdmin, async (req, res)
   res.json({ ok: true, bookingId, status: 'REJECTED', reason });
 });
 
-// Update Owner UPI ID, Name & WhatsApp
+// Update Owner UPI ID, Name, WhatsApp & Bank Account
 app.post('/api/admin/settings', requireAdmin, async (req, res) => {
-  const { ownerUpiId, ownerName, ownerWhatsapp } = req.body || {};
+  const { ownerUpiId, ownerName, ownerWhatsapp, bankAccount, bankIfsc } = req.body || {};
   const cleanUpi = String(ownerUpiId || '').trim();
   const cleanName = String(ownerName || '').trim();
   const cleanWa = String(ownerWhatsapp || '').replace(/\D/g, '');
+  const cleanAcc = String(bankAccount || '').replace(/\s+/g, '');
+  const cleanIfsc = String(bankIfsc || '').trim().toUpperCase();
 
   if (!/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(cleanUpi)) {
     return res.status(400).json({ error: 'Please enter a valid UPI ID (e.g. name@okaxis).' });
@@ -1578,15 +1992,17 @@ app.post('/api/admin/settings', requireAdmin, async (req, res) => {
     const formattedWa = cleanWa.length === 10 ? `91${cleanWa}` : cleanWa;
     await setSetting('owner_whatsapp', formattedWa);
   }
+  if (cleanAcc) await setSetting('bank_account', cleanAcc);
+  if (cleanIfsc) await setSetting('bank_ifsc', cleanIfsc);
 
   await logAudit({
     action: 'SETTINGS_UPDATED',
     actor: req.adminUser,
-    details: `UPI: ${cleanUpi}, Name: ${cleanName}, WA: ${cleanWa}`,
+    details: `UPI: ${cleanUpi}, Name: ${cleanName}, Acc: ${cleanAcc}`,
     ipAddress: getClientIp(req),
   });
 
-  res.json({ ok: true, ownerUpiId: cleanUpi, ownerName: cleanName, ownerWhatsapp: cleanWa });
+  res.json({ ok: true, ownerUpiId: cleanUpi, ownerName: cleanName, ownerWhatsapp: cleanWa, bankAccount: cleanAcc, bankIfsc: cleanIfsc });
 });
 
 // Owner Coupon Management (Boss Only)
@@ -1644,44 +2060,79 @@ app.delete('/api/admin/coupons/:code', requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Gate Entry QR Verification & Check-in
+// Gate Entry QR Verification & Check-in (supports Booking ID or Individual Attendee Ticket ID)
 app.post('/api/admin/verify-ticket', requireAdmin, async (req, res) => {
-  const { bookingId, signature, markCheckedIn } = req.body || {};
-  const cleanId = String(bookingId || '').trim().toUpperCase();
+  const { bookingId, ticketId, signature, markCheckedIn } = req.body || {};
+  const rawInput = String(ticketId || bookingId || '').trim().toUpperCase();
+  if (!rawInput) {
+    return res.status(400).json({ valid: false, error: 'Booking ID or Ticket ID is required.' });
+  }
 
-  const booking = await getBooking(cleanId);
+  let resolvedBookingId = rawInput;
+  let matchedTicket = null;
+  if (rawInput.startsWith('TKT-')) {
+    resolvedBookingId = (await findBookingIdByTicketId(rawInput)) || '';
+  }
+
+  const booking = resolvedBookingId ? await getBooking(resolvedBookingId) : null;
   if (!booking) {
-    return res.status(404).json({ valid: false, error: 'Ticket ID not found.' });
+    return res.status(404).json({ valid: false, error: 'Ticket ID / Booking ID not found.' });
   }
   if (booking.status !== 'CONFIRMED' && booking.status !== 'APPROVED') {
     return res.status(400).json({
       valid: false,
-      error: `Ticket is NOT confirmed (Status: ${booking.status}).`,
+      status: booking.status,
+      error: `Ticket is NOT active/confirmed (Status: ${booking.status}).`,
     });
   }
 
-  if (signature && !verifyTicketSignature(booking.id, booking.booker_phone, booking.total_amount, signature)) {
-    return res.status(403).json({ valid: false, error: 'Invalid cryptographic ticket signature! Possible forgery.' });
+  if (rawInput.startsWith('TKT-') && Array.isArray(booking.tickets)) {
+    matchedTicket = booking.tickets.find((t) => t.ticketId === rawInput) || null;
   }
 
-  let checkedIn = Boolean(booking.checked_in);
-  let checkedInAt = booking.checked_in_at;
+  if (signature) {
+    const validSig = matchedTicket
+      ? verifyAttendeeTicketSignature(matchedTicket.ticketId, booking.id, booking.booker_phone, signature) ||
+        verifyTicketSignature(booking.id, booking.booker_phone, booking.total_amount, signature)
+      : verifyTicketSignature(booking.id, booking.booker_phone, booking.total_amount, signature);
+    if (!validSig) {
+      return res.status(403).json({ valid: false, error: 'Invalid cryptographic ticket signature! Possible forgery.' });
+    }
+  }
+
+  let checkedIn = matchedTicket ? Boolean(matchedTicket.checkedIn) : Boolean(booking.checked_in);
+  let checkedInAt = matchedTicket ? matchedTicket.checkedInAt : booking.checked_in_at;
 
   if (markCheckedIn) {
-    if (booking.checked_in) {
+    if (checkedIn) {
       return res.status(409).json({
         valid: false,
         alreadyCheckedIn: true,
-        checkedInAt: booking.checked_in_at,
-        error: `Ticket already checked in at ${booking.checked_in_at}.`,
+        checkedInAt,
+        attendeeName: matchedTicket ? matchedTicket.attendeeName : booking.booker_name,
+        status: booking.status,
+        error: `Already checked in at ${new Date(checkedInAt).toLocaleString()}.`,
       });
     }
     const now = new Date().toISOString();
-    await updateBooking(booking.id, { checked_in: 1, checked_in_at: now });
+    if (matchedTicket && Array.isArray(booking.tickets)) {
+      const updatedTickets = booking.tickets.map((t) =>
+        t.ticketId === matchedTicket.ticketId ? { ...t, checkedIn: true, checkedInAt: now } : t
+      );
+      const allCheckedIn = updatedTickets.every((t) => t.checkedIn);
+      await updateBooking(booking.id, {
+        tickets: updatedTickets,
+        checked_in: allCheckedIn ? 1 : booking.checked_in,
+        checked_in_at: allCheckedIn ? now : booking.checked_in_at,
+      });
+    } else {
+      await updateBooking(booking.id, { checked_in: 1, checked_in_at: now });
+    }
     await logAudit({
       bookingId: booking.id,
       action: 'GATE_CHECKED_IN',
       actor: req.adminUser,
+      details: matchedTicket ? `Ticket: ${matchedTicket.ticketId} (${matchedTicket.attendeeName})` : 'Full booking check-in',
       ipAddress: getClientIp(req),
     });
     checkedIn = true;
@@ -1691,9 +2142,12 @@ app.post('/api/admin/verify-ticket', requireAdmin, async (req, res) => {
   res.json({
     valid: true,
     bookingId: booking.id,
+    ticketId: matchedTicket ? matchedTicket.ticketId : booking.id,
+    attendeeName: matchedTicket ? matchedTicket.attendeeName : booking.booker_name,
     bookerName: booking.booker_name,
     bookerPhone: booking.booker_phone,
-    totalGuests: booking.total_guests,
+    totalGuests: matchedTicket ? 1 : booking.total_guests,
+    ticketStatus: booking.status,
     items: JSON.parse(booking.items_json),
     checkedIn,
     checkedInAt,

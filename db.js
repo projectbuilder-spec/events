@@ -7,7 +7,73 @@ const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const USE_KV = Boolean(KV_URL && KV_TOKEN);
 
-// Local / tmp JSON store fallback (zero native dependencies, never crashes on Node 20/22)
+const DEFAULT_EVENT_CONFIG = {
+  eventName: 'Malgudi Events — New Year Celebration 2027',
+  venue: 'Hidden Leaf, Shivamogga, Karnataka',
+  dateLabel: 'December 31, 2026 • 7:00 PM Onwards',
+  helplines: ['77958 03100', '82771 65771'],
+  instagram: '@malgudievents_official',
+};
+
+const DEFAULT_TIERS = {
+  stag: {
+    id: 'stag',
+    name: 'Stag Entry',
+    subtitle: 'Single Person Entry • Food & DJ Access',
+    price: 1499,
+    guestsPerUnit: 1,
+    badge: 'POPULAR',
+    capacity: 300,
+    sold: 0,
+    active: true,
+  },
+  couple: {
+    id: 'couple',
+    name: 'Couple Pass',
+    subtitle: 'Entry For Two • Games, Live Show & Dinner',
+    price: 2499,
+    guestsPerUnit: 2,
+    badge: 'BEST VALUE',
+    capacity: 200,
+    sold: 0,
+    active: true,
+  },
+  vip_couple: {
+    id: 'vip_couple',
+    name: 'VIP Couple Pass',
+    subtitle: 'Priority Zone For Two • Premium Hospitality',
+    price: 3499,
+    guestsPerUnit: 2,
+    badge: 'VIP',
+    capacity: 100,
+    sold: 0,
+    active: true,
+  },
+  kids: {
+    id: 'kids',
+    name: 'Kids Entry',
+    subtitle: 'Children Entry • Games & Entertainment',
+    price: 599,
+    guestsPerUnit: 1,
+    badge: 'KIDS',
+    capacity: 150,
+    sold: 0,
+    active: true,
+  },
+  group5: {
+    id: 'group5',
+    name: 'Group of 5 Pass',
+    subtitle: 'Squad Entry For Five • Celebration Bundle',
+    price: 6499,
+    guestsPerUnit: 5,
+    badge: 'SQUAD',
+    capacity: 80,
+    sold: 0,
+    active: true,
+  },
+};
+
+// Local / tmp JSON store fallback (zero native dependencies)
 const dataDir = IS_VERCEL
   ? path.join(os.tmpdir(), 'malgudi-data')
   : path.join(__dirname, 'data');
@@ -20,14 +86,38 @@ const storePath = path.join(dataDir, 'store.json');
 
 function loadLocalStore() {
   if (!fs.existsSync(storePath)) {
-    return { bookings: {}, utrIndex: {}, settings: {}, coupons: {}, auditLogs: [] };
+    return {
+      bookings: {},
+      utrIndex: {},
+      phonepeOrderIndex: {},
+      phonepeTxnIndex: {},
+      ticketIndex: {},
+      settings: {},
+      coupons: {},
+      auditLogs: [],
+    };
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'));
     if (!parsed.coupons) parsed.coupons = {};
+    if (!parsed.utrIndex) parsed.utrIndex = {};
+    if (!parsed.phonepeOrderIndex) parsed.phonepeOrderIndex = {};
+    if (!parsed.phonepeTxnIndex) parsed.phonepeTxnIndex = {};
+    if (!parsed.ticketIndex) parsed.ticketIndex = {};
+    if (!parsed.settings) parsed.settings = {};
+    if (!parsed.auditLogs) parsed.auditLogs = [];
     return parsed;
   } catch {
-    return { bookings: {}, utrIndex: {}, settings: {}, coupons: {}, auditLogs: [] };
+    return {
+      bookings: {},
+      utrIndex: {},
+      phonepeOrderIndex: {},
+      phonepeTxnIndex: {},
+      ticketIndex: {},
+      settings: {},
+      coupons: {},
+      auditLogs: [],
+    };
   }
 }
 
@@ -70,6 +160,58 @@ async function setSetting(key, value) {
   saveLocalStore(store);
 }
 
+async function getEventConfig() {
+  const raw = await getSetting('event_config', '');
+  if (!raw) return { ...DEFAULT_EVENT_CONFIG };
+  try {
+    return { ...DEFAULT_EVENT_CONFIG, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_EVENT_CONFIG };
+  }
+}
+
+async function saveEventConfig(patch) {
+  const current = await getEventConfig();
+  const next = { ...current, ...patch };
+  await setSetting('event_config', JSON.stringify(next));
+  return next;
+}
+
+async function getTicketTiers() {
+  const raw = await getSetting('ticket_tiers', '');
+  if (!raw) return JSON.parse(JSON.stringify(DEFAULT_TIERS));
+  try {
+    const parsed = JSON.parse(raw);
+    const merged = {};
+    for (const [k, v] of Object.entries(DEFAULT_TIERS)) {
+      merged[k] = { ...v, ...(parsed[k] || {}) };
+    }
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!merged[k]) merged[k] = v;
+    }
+    return merged;
+  } catch {
+    return JSON.parse(JSON.stringify(DEFAULT_TIERS));
+  }
+}
+
+async function saveTicketTiers(tiersMap) {
+  await setSetting('ticket_tiers', JSON.stringify(tiersMap));
+  return tiersMap;
+}
+
+async function adjustTierSoldCount(items, deltaSign = 1) {
+  const tiers = await getTicketTiers();
+  for (const item of items || []) {
+    const t = tiers[item.tierId];
+    if (t) {
+      t.sold = Math.max(0, Number(t.sold || 0) + deltaSign * Number(item.qty || 0));
+    }
+  }
+  await saveTicketTiers(tiers);
+  return tiers;
+}
+
 async function createBooking(booking) {
   if (USE_KV) {
     await kvCommand(['SET', `booking:${booking.id}`, JSON.stringify(booking)]);
@@ -83,6 +225,7 @@ async function createBooking(booking) {
 }
 
 async function getBooking(bookingId) {
+  if (!bookingId) return null;
   if (USE_KV) {
     const raw = await kvCommand(['GET', `booking:${bookingId}`]);
     return raw ? JSON.parse(raw) : null;
@@ -100,8 +243,18 @@ async function updateBooking(bookingId, patch) {
     if (patch.utr_number) {
       await kvCommand(['SET', `utr:${patch.utr_number}`, bookingId]);
     }
-    if (patch.razorpay_payment_id) {
-      await kvCommand(['SET', `rzp_pay:${patch.razorpay_payment_id}`, bookingId]);
+    if (patch.merchant_order_id) {
+      await kvCommand(['SET', `pp_order:${patch.merchant_order_id}`, bookingId]);
+    }
+    if (patch.phonepe_transaction_id) {
+      await kvCommand(['SET', `pp_txn:${patch.phonepe_transaction_id}`, bookingId]);
+    }
+    if (Array.isArray(patch.tickets)) {
+      for (const t of patch.tickets) {
+        if (t.ticketId) {
+          await kvCommand(['SET', `tkt:${t.ticketId}`, bookingId]);
+        }
+      }
     }
     return updated;
   }
@@ -110,24 +263,53 @@ async function updateBooking(bookingId, patch) {
   if (patch.utr_number) {
     store.utrIndex[patch.utr_number] = bookingId;
   }
-  if (patch.razorpay_payment_id) {
-    store.rzpPayIndex = store.rzpPayIndex || {};
-    store.rzpPayIndex[patch.razorpay_payment_id] = bookingId;
+  if (patch.merchant_order_id) {
+    store.phonepeOrderIndex[patch.merchant_order_id] = bookingId;
+  }
+  if (patch.phonepe_transaction_id) {
+    store.phonepeTxnIndex[patch.phonepe_transaction_id] = bookingId;
+  }
+  if (Array.isArray(patch.tickets)) {
+    for (const t of patch.tickets) {
+      if (t.ticketId) {
+        store.ticketIndex[t.ticketId] = bookingId;
+      }
+    }
   }
   saveLocalStore(store);
   return updated;
 }
 
-async function findBookingIdByPaymentId(paymentId) {
-  if (!paymentId) return null;
+async function findBookingIdByMerchantOrderId(merchantOrderId) {
+  if (!merchantOrderId) return null;
   if (USE_KV) {
-    return await kvCommand(['GET', `rzp_pay:${paymentId}`]);
+    return await kvCommand(['GET', `pp_order:${merchantOrderId}`]);
   }
   const store = loadLocalStore();
-  return (store.rzpPayIndex && store.rzpPayIndex[paymentId]) || null;
+  return store.phonepeOrderIndex[merchantOrderId] || null;
+}
+
+async function findBookingIdByTransactionId(txnId) {
+  if (!txnId) return null;
+  if (USE_KV) {
+    return await kvCommand(['GET', `pp_txn:${txnId}`]);
+  }
+  const store = loadLocalStore();
+  return store.phonepeTxnIndex[txnId] || null;
+}
+
+async function findBookingIdByTicketId(ticketId) {
+  if (!ticketId) return null;
+  const clean = String(ticketId).trim().toUpperCase();
+  if (USE_KV) {
+    return await kvCommand(['GET', `tkt:${clean}`]);
+  }
+  const store = loadLocalStore();
+  return store.ticketIndex[clean] || null;
 }
 
 async function findBookingIdByUtr(utrNumber) {
+  if (!utrNumber) return null;
   if (USE_KV) {
     return await kvCommand(['GET', `utr:${utrNumber}`]);
   }
@@ -138,7 +320,7 @@ async function findBookingIdByUtr(utrNumber) {
 async function listBookings(statusFilter = 'ALL') {
   let rows = [];
   if (USE_KV) {
-    const ids = (await kvCommand(['LRANGE', 'bookings:ids', 0, 500])) || [];
+    const ids = (await kvCommand(['LRANGE', 'bookings:ids', 0, 1000])) || [];
     const seen = new Set();
     for (const id of ids) {
       if (seen.has(id)) continue;
@@ -155,6 +337,10 @@ async function listBookings(statusFilter = 'ALL') {
   if (statusFilter && statusFilter !== 'ALL') {
     if (statusFilter === 'CONFIRMED') {
       rows = rows.filter((r) => r.status === 'CONFIRMED' || r.status === 'APPROVED');
+    } else if (statusFilter === 'PENDING') {
+      rows = rows.filter((r) => r.status === 'PENDING_VERIFICATION' || r.status === 'PAYMENT_INITIATED' || r.status === 'PAYMENT_PENDING');
+    } else if (statusFilter === 'FAILED') {
+      rows = rows.filter((r) => r.status === 'PAYMENT_FAILED' || r.status === 'REJECTED' || r.status === 'CANCELLED');
     } else {
       rows = rows.filter((r) => r.status === statusFilter);
     }
@@ -166,14 +352,19 @@ async function getStats() {
   const all = await listBookings('ALL');
   let pendingCount = 0;
   let approvedCount = 0;
-  let rejectedCount = 0;
+  let failedCount = 0;
+  let refundedCount = 0;
   let verifiedRevenue = 0;
   let confirmedGuests = 0;
 
   for (const b of all) {
-    if (b.status === 'PENDING_VERIFICATION' || b.status === 'PAYMENT_INITIATED') pendingCount++;
-    if (b.status === 'REJECTED') rejectedCount++;
-    if (b.status === 'APPROVED' || b.status === 'CONFIRMED') {
+    if (b.status === 'PENDING_VERIFICATION' || b.status === 'PAYMENT_INITIATED' || b.status === 'PAYMENT_PENDING') {
+      pendingCount++;
+    } else if (b.status === 'PAYMENT_FAILED' || b.status === 'REJECTED' || b.status === 'CANCELLED') {
+      failedCount++;
+    } else if (b.status === 'REFUNDED') {
+      refundedCount++;
+    } else if (b.status === 'APPROVED' || b.status === 'CONFIRMED') {
       approvedCount++;
       verifiedRevenue += Number(b.total_amount || 0);
       confirmedGuests += Number(b.total_guests || 0);
@@ -184,7 +375,10 @@ async function getStats() {
     totalBookings: all.length,
     pendingCount,
     approvedCount,
-    rejectedCount,
+    confirmedCount: approvedCount,
+    failedCount,
+    rejectedCount: failedCount,
+    refundedCount,
     verifiedRevenue,
     confirmedGuests,
   };
@@ -296,13 +490,22 @@ async function deleteCoupon(code) {
 module.exports = {
   IS_VERCEL,
   USE_KV,
+  DEFAULT_EVENT_CONFIG,
+  DEFAULT_TIERS,
   getSetting,
   setSetting,
+  getEventConfig,
+  saveEventConfig,
+  getTicketTiers,
+  saveTicketTiers,
+  adjustTierSoldCount,
   createBooking,
   getBooking,
   updateBooking,
   findBookingIdByUtr,
-  findBookingIdByPaymentId,
+  findBookingIdByMerchantOrderId,
+  findBookingIdByTransactionId,
+  findBookingIdByTicketId,
   listBookings,
   getStats,
   logAudit,

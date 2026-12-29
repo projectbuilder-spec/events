@@ -2,9 +2,13 @@ const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
 
 /**
- * Generate a downloadable New Year 2027 PDF E-Ticket buffer with embedded Gate Entry QR.
+ * Generate a downloadable PDF E-Ticket buffer with embedded Gate Entry QR & Attendee Ticket IDs.
  */
-async function generateTicketPdfBuffer(booking) {
+async function generateTicketPdfBuffer(booking, eventConfig = {}) {
+  const eventName = eventConfig.eventName || 'NEW YEAR CELEBRATION 2027';
+  const venue = eventConfig.venue || 'Hidden Leaf, Shivamogga, Karnataka';
+  const dateLabel = eventConfig.dateLabel || 'December 31, 2026 • 7:00 PM Onwards';
+
   const qrPayload = JSON.stringify({
     id: booking.id,
     sig: booking.ticket_signature,
@@ -16,6 +20,13 @@ async function generateTicketPdfBuffer(booking) {
   });
 
   const items = JSON.parse(booking.items_json || '[]');
+  const tickets = Array.isArray(booking.tickets) ? booking.tickets : [];
+  const ticketIdsStr = tickets.map((t) => `${t.ticketId} (${t.attendeeName})`).join(', ');
+  const payRef =
+    booking.phonepe_transaction_id ||
+    booking.merchant_order_id ||
+    booking.utr_number ||
+    'CONFIRMED';
 
   return await new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A5', layout: 'landscape', margin: 28 });
@@ -36,44 +47,50 @@ async function generateTicketPdfBuffer(booking) {
     // Header band
     doc.rect(16, 16, W - 32, 66).fill('#7a1118');
     doc.fillColor('#ffe699').fontSize(9).font('Helvetica-Bold').text('MALGUDI EVENTS PRESENTS', 30, 26, { align: 'center' });
-    doc.fillColor('#ffffff').fontSize(20).font('Helvetica-Bold').text('NEW YEAR CELEBRATION 2027', 30, 39, { align: 'center' });
-    doc.fillColor('#ffe699').fontSize(9).font('Helvetica').text('Hidden Leaf, Shivamogga, Karnataka  •  December 31  •  7:00 PM Onwards', 30, 64, { align: 'center' });
+    doc.fillColor('#ffffff').fontSize(18).font('Helvetica-Bold').text(eventName.toUpperCase().slice(0, 44), 30, 39, { align: 'center' });
+    doc.fillColor('#ffe699').fontSize(8.5).font('Helvetica').text(`${venue}  •  ${dateLabel}`, 30, 64, { align: 'center' });
 
     // Left details column
-    let y = 100;
+    let y = 98;
     doc.fillColor('#f5c542').fontSize(9).font('Helvetica-Bold').text('OFFICIAL CONFIRMED E-TICKET', 34, y);
-    y += 16;
+    y += 15;
     doc.fillColor('#ffffff').fontSize(15).font('Helvetica-Bold').text(booking.id, 34, y);
-    y += 24;
+    y += 22;
 
     doc.fillColor('#d2bfa3').fontSize(9).font('Helvetica').text('Pass Holder:', 34, y);
-    doc.fillColor('#ffffff').fontSize(12).font('Helvetica-Bold').text(`${booking.booker_name}  (+91 ${booking.booker_phone})`, 105, y - 2);
-    y += 20;
+    doc.fillColor('#ffffff').fontSize(11.5).font('Helvetica-Bold').text(`${booking.booker_name}  (+91 ${booking.booker_phone})`, 105, y - 2);
+    y += 18;
 
     if (booking.guest_names) {
       doc.fillColor('#d2bfa3').fontSize(9).font('Helvetica').text('Co-Guests:', 34, y);
-      doc.fillColor('#f5e6c8').fontSize(10).font('Helvetica').text(booking.guest_names.slice(0, 55), 105, y - 1);
-      y += 18;
+      doc.fillColor('#f5e6c8').fontSize(9.5).font('Helvetica').text(booking.guest_names.slice(0, 55), 105, y - 1);
+      y += 16;
     }
 
     doc.fillColor('#d2bfa3').fontSize(9).font('Helvetica').text('Admits:', 34, y);
     doc.fillColor('#ffffff').fontSize(10).font('Helvetica-Bold').text(`${booking.total_guests} Guest(s)`, 105, y - 1);
-    y += 22;
+    y += 16;
 
-    doc.fillColor('#f5c542').fontSize(9).font('Helvetica-Bold').text('BOOKED PASSES', 34, y);
-    y += 14;
-    for (const item of items) {
-      doc.fillColor('#f5e6c8').fontSize(10).font('Helvetica').text(`${item.name} x ${item.qty}`, 34, y);
-      doc.fillColor('#f5c542').fontSize(10).font('Helvetica-Bold').text(`Rs. ${(item.unitPrice * item.qty).toLocaleString('en-IN')}`, 250, y, { width: 90, align: 'right' });
-      y += 16;
+    if (ticketIdsStr) {
+      doc.fillColor('#d2bfa3').fontSize(8.5).font('Helvetica').text('Ticket IDs:', 34, y);
+      doc.fillColor('#fde68a').fontSize(8).font('Helvetica-Bold').text(ticketIdsStr.slice(0, 95), 105, y, { width: 255 });
+      y += ticketIdsStr.length > 48 ? 22 : 15;
     }
 
-    y += 6;
+    doc.fillColor('#f5c542').fontSize(9).font('Helvetica-Bold').text('BOOKED PASSES', 34, y);
+    y += 13;
+    for (const item of items) {
+      doc.fillColor('#f5e6c8').fontSize(9.5).font('Helvetica').text(`${item.name} x ${item.qty}`, 34, y);
+      doc.fillColor('#f5c542').fontSize(9.5).font('Helvetica-Bold').text(`Rs. ${(item.unitPrice * item.qty).toLocaleString('en-IN')}`, 250, y, { width: 90, align: 'right' });
+      y += 15;
+    }
+
+    y += 4;
     doc.moveTo(34, y).lineTo(340, y).strokeColor('#5a3921').lineWidth(1).stroke();
-    y += 10;
+    y += 8;
     doc.fillColor('#86efac').fontSize(11).font('Helvetica-Bold').text(`Total Paid: Rs. ${Number(booking.total_amount).toLocaleString('en-IN')}`, 34, y);
-    y += 16;
-    doc.fillColor('#d2bfa3').fontSize(8).font('Helvetica').text(`Payment Ref: ${booking.razorpay_payment_id || booking.utr_number || 'CONFIRMED'}`, 34, y);
+    y += 15;
+    doc.fillColor('#d2bfa3').fontSize(8).font('Helvetica').text(`PhonePe / Pay Ref: ${payRef}`, 34, y);
 
     // Right QR box
     const qrX = W - 195;

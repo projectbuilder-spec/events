@@ -55,6 +55,20 @@ function verifyTicketSignature(bookingId, bookerPhone, totalAmount, signature) {
 }
 
 /**
+ * Sign an individual attendee ticket ID so per-attendee QR codes cannot be forged.
+ */
+function signAttendeeTicket(ticketId, bookingId, bookerPhone) {
+  const payload = `${ticketId}|${bookingId}|${bookerPhone}|NY2027`;
+  return crypto.createHmac('sha256', APP_SECRET).update(payload).digest('hex');
+}
+
+function verifyAttendeeTicketSignature(ticketId, bookingId, bookerPhone, signature) {
+  if (!signature) return false;
+  const expected = signAttendeeTicket(ticketId, bookingId, bookerPhone);
+  return safeEqual(expected, signature);
+}
+
+/**
  * Validate uploaded image file using magic bytes (not just extension/MIME).
  * Supports JPEG, PNG, and WebP.
  */
@@ -110,6 +124,8 @@ module.exports = {
   verifyToken,
   signTicket,
   verifyTicketSignature,
+  signAttendeeTicket,
+  verifyAttendeeTicketSignature,
   detectImageMagicBytes,
   parseCookies,
 };

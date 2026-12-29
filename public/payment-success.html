@@ -124,7 +124,7 @@
         document.getElementById('s-phone').textContent = `+91 ${data.bookerPhone} • ${data.bookerEmail}`;
         document.getElementById('s-id').textContent = data.bookingId;
         document.getElementById('s-guests').textContent = `${data.totalGuests} Guest${data.totalGuests > 1 ? 's' : ''}`;
-        document.getElementById('s-payref').textContent = data.razorpayPaymentId || data.utrNumber || 'CONFIRMED';
+        document.getElementById('s-payref').textContent = data.phonepeTransactionId || data.merchantOrderId || data.utrNumber || 'CONFIRMED';
         document.getElementById('s-amount').textContent = `₹${Number(data.totalAmount).toLocaleString('en-IN')}`;
         document.getElementById('s-qr').src = data.ticketQrDataUrl;
         document.getElementById('s-pdf-btn').href = data.pdfUrl || `/api/bookings/${encodeURIComponent(id)}/pdf?phone=${encodeURIComponent(phone)}`;
