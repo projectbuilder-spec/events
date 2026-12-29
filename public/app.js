@@ -231,33 +231,17 @@
         bookerPhone: payload.bookerPhone,
       };
 
-      const isAndroid = /Android/i.test(navigator.userAgent);
-      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-      const phonepeLink = isAndroid ? data.upi.phonepeAndroidIntent : data.upi.phonepeUri;
-      const gpayLink = isAndroid ? data.upi.gpayAndroidIntent : data.upi.gpayUri;
-      const paytmLink = isAndroid ? data.upi.paytmAndroidIntent : data.upi.paytmUri;
-
       document.getElementById('pay-booking-id').textContent = data.bookingId;
       document.getElementById('pay-amount-display').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
-      document.getElementById('pay-btn-amt').textContent = data.totalAmount.toLocaleString('en-IN');
       document.getElementById('pay-qr-img').src = data.upi.qrDataUrl;
       document.getElementById('download-qr-btn').href = data.upi.qrDataUrl;
       document.getElementById('download-qr-btn').download = `Malgudi-Pay-${data.bookingId}.png`;
       document.getElementById('pay-owner-name').textContent = data.upi.ownerName;
       document.getElementById('pay-upi-id').textContent = data.upi.upiId;
-      document.getElementById('upi-deep-link').href = data.upi.upiUri;
-      document.getElementById('upi-phonepe-link').href = phonepeLink;
-      document.getElementById('upi-gpay-link').href = gpayLink;
-      document.getElementById('upi-paytm-link').href = paytmLink;
 
       document.getElementById('step-select').classList.add('hidden');
       document.getElementById('step-payment').classList.remove('hidden');
       startPaymentTimer(new Date(data.expiresAt).getTime());
-
-      if (isMobile) {
-        window.location.assign(data.upi.upiUri);
-      }
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
@@ -312,7 +296,7 @@
     reader.readAsDataURL(file);
   });
 
-  // Step 2 Submit -> Upload Screenshot -> Immediate E-Ticket + WhatsApp + Email
+  // Step 2 Submit -> Upload Screenshot -> Notify Owner WhatsApp for 1-click ticket generation
   document.getElementById('proof-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     clearAlert();
@@ -320,7 +304,7 @@
 
     const btn = document.getElementById('submit-proof-btn');
     btn.disabled = true;
-    btn.textContent = 'Generating E-Ticket & Sending...';
+    btn.textContent = 'Sending to Owner WhatsApp...';
 
     try {
       const formData = new FormData();
@@ -342,21 +326,15 @@
       document.getElementById('pending-booking-id').textContent = data.bookingId;
       document.getElementById('track-ticket-link').href =
         data.ticketUrl || `/ticket.html?id=${encodeURIComponent(data.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
-      if (data.ticketQrDataUrl) {
-        document.getElementById('instant-ticket-qr').src = data.ticketQrDataUrl;
-      }
-      document.getElementById('email-dispatch-note').textContent = data.emailResult?.sent
-        ? 'Your E-Ticket has also been sent to your Gmail/Email!'
-        : 'Download your soft-copy E-Ticket or open it in WhatsApp below.';
 
-      if (data.whatsappUrl) {
-        document.getElementById('pending-wa-link').href = data.whatsappUrl;
-        window.open(data.whatsappUrl, '_blank');
+      if (data.ownerWhatsappUrl) {
+        document.getElementById('pending-wa-link').href = data.ownerWhatsappUrl;
+        window.open(data.ownerWhatsappUrl, '_blank');
       }
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
-      btn.textContent = 'Submit Screenshot & Get E-Ticket Immediately ✓';
+      btn.textContent = 'Payment Done • Notify Owner on WhatsApp ✓';
     }
   });
 

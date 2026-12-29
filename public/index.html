@@ -150,19 +150,11 @@
           <div style="font-size:0.82rem; color:#4b3b30;">Payee: <strong id="pay-owner-name">Malgudi Events</strong></div>
           <div class="upi-id-pill">
             <span id="pay-upi-id">mamathadhatri@ybl</span>
-            <button type="button" id="copy-upi-btn" style="border:none;background:#1a070b;color:#f5c542;padding:3px 8px;border-radius:6px;cursor:pointer;font-size:0.75rem;font-weight:700;">Copy UPI</button>
+            <button type="button" id="copy-upi-btn" style="border:none;background:#1a070b;color:#f5c542;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:0.78rem;font-weight:700;">Copy UPI ID</button>
           </div>
-          <div style="margin-top:14px; display:grid; gap:8px;">
-            <a id="upi-deep-link" href="#" class="btn-gold" style="display:block;text-decoration:none;padding:10px 14px;font-size:0.9rem;">
-              ⚡ 1-Click Auto-Open UPI App (Pay ₹<span id="pay-btn-amt">0</span>)
-            </a>
-            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
-              <a id="upi-phonepe-link" href="#" style="text-decoration:none;background:#5f259f;color:#fff;padding:9px 6px;border-radius:10px;font-weight:700;font-size:0.8rem;">PhonePe</a>
-              <a id="upi-gpay-link" href="#" style="text-decoration:none;background:#1a73e8;color:#fff;padding:9px 6px;border-radius:10px;font-weight:700;font-size:0.8rem;">GPay</a>
-              <a id="upi-paytm-link" href="#" style="text-decoration:none;background:#00baf2;color:#fff;padding:9px 6px;border-radius:10px;font-weight:700;font-size:0.8rem;">Paytm</a>
-            </div>
-            <a id="download-qr-btn" href="#" download="Malgudi-UPI-QR.png" class="btn-outline" style="display:block;text-decoration:none;padding:9px 14px;font-size:0.84rem;color:#1a070b;border-color:#d4af37;background:#fef3c7;">
-              📲 Save QR to This Phone
+          <div style="margin-top:14px;">
+            <a id="download-qr-btn" href="#" download="Malgudi-UPI-QR.png" class="btn-gold" style="display:block;text-decoration:none;padding:11px 14px;font-size:0.9rem;">
+              📲 Save QR to Phone
             </a>
           </div>
         </div>
@@ -185,31 +177,28 @@
             </div>
 
             <button type="submit" id="submit-proof-btn" class="btn-gold">
-              Submit Screenshot &amp; Get E-Ticket Immediately ✓
+              Payment Done • Notify Owner on WhatsApp ✓
             </button>
           </form>
         </div>
       </div>
     </section>
 
-    <!-- STEP 3: INSTANT E-TICKET ISSUED (WHATSAPP + GMAIL + SOFT COPY) -->
+    <!-- STEP 3: SENT TO OWNER WHATSAPP FOR 1-CLICK APPROVAL -->
     <section id="step-pending" class="card hidden" style="text-align:center; padding: 36px 24px;">
-      <div style="font-size:3rem; margin-bottom:10px;">🎉</div>
-      <span class="status-pill status-APPROVED" style="margin-bottom:14px;">✓ E-Ticket Issued Immediately</span>
-      <h2 class="section-title" style="font-size:1.6rem;">Your New Year 2027 E-Ticket is Ready!</h2>
+      <div style="font-size:3rem; margin-bottom:10px;">⏳</div>
+      <span class="status-pill status-PENDING_VERIFICATION" style="margin-bottom:14px;">Sent to Owner WhatsApp</span>
+      <h2 class="section-title" style="font-size:1.6rem;">Payment Submitted!</h2>
       <p style="max-width:600px; margin:10px auto 18px; color:var(--text-muted);">
-        Ticket ID: <strong id="pending-booking-id" style="color:var(--gold);"></strong>.
-        <span id="email-dispatch-note"></span>
+        Booking ID: <strong id="pending-booking-id" style="color:var(--gold);"></strong>.
+        Your payment details have been sent to the Owner's WhatsApp. As soon as the owner taps the 1-click confirm link, your E-Ticket will be sent to you automatically!
       </p>
-      <div style="background:#fff; padding:14px; border-radius:14px; width:fit-content; margin:0 auto 20px;">
-        <img id="instant-ticket-qr" src="" alt="Your Gate Entry QR" style="width:190px; height:190px; display:block;" />
-      </div>
       <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-        <a id="track-ticket-link" href="/ticket.html" class="btn-gold" style="width:auto; padding:12px 28px; text-decoration:none;">
-          View &amp; Download Full E-Ticket →
+        <a id="pending-wa-link" href="#" target="_blank" class="btn-gold" style="width:auto; padding:12px 26px; text-decoration:none;">
+          📲 Send Payment Done to Owner WhatsApp
         </a>
-        <a id="pending-wa-link" href="#" target="_blank" class="btn-outline" style="border-color:#22c55e; color:#86efac;">
-          📲 Receive E-Ticket on WhatsApp
+        <a id="track-ticket-link" href="/ticket.html" class="btn-outline">
+          Track / Download E-Ticket →
         </a>
         <button type="button" onclick="window.location.reload()" class="btn-outline">Book Another Pass</button>
       </div>

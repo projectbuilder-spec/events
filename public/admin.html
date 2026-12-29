@@ -126,6 +126,10 @@
               <label class="form-label" for="set-name">Payee Display Name</label>
               <input class="form-input" id="set-name" type="text" required />
             </div>
+            <div>
+              <label class="form-label" for="set-wa">Owner WhatsApp Number (With 91)</label>
+              <input class="form-input" id="set-wa" type="tel" required placeholder="917795803100" />
+            </div>
             <button type="submit" class="btn-outline" style="justify-self:start;">Save UPI Settings</button>
             <div id="settings-msg" style="font-size:0.82rem; color:#86efac;"></div>
           </form>
@@ -312,6 +316,7 @@
 
         document.getElementById('set-upi').value = data.settings.ownerUpiId || '';
         document.getElementById('set-name').value = data.settings.ownerName || '';
+        document.getElementById('set-wa').value = data.settings.ownerWhatsapp || '';
 
         renderBookings(data.bookings || []);
         loadCoupons();
@@ -484,6 +489,7 @@
           body: JSON.stringify({
             ownerUpiId: document.getElementById('set-upi').value.trim(),
             ownerName: document.getElementById('set-name').value.trim(),
+            ownerWhatsapp: document.getElementById('set-wa').value.trim(),
           }),
         });
         const data = await res.json();
