@@ -1,5 +1,5 @@
 (() => {
-  const RAZORPAY_PAYMENT_LINK = 'https://razorpay.me/@vpkarthikwebservices';
+  const RAZORPAY_PAYMENT_LINK = 'https://rzp.io/rzp/ZdVZ5pd1';
 
   // Subtle golden New Year 2027 sparkle animation
   const canvas = document.getElementById('sparkles-canvas');

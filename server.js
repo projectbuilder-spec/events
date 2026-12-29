@@ -200,6 +200,129 @@ app.post('/api/phonepe/webhook', express.json({ limit: '200kb' }), async (req, r
   }
 });
 
+// Razorpay Payment Page / Checkout Webhook (uses raw body BEFORE express.json)
+app.post('/api/razorpay-webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;
+    if (!webhookSecret) {
+      return res.status(401).json({ error: 'Razorpay webhook secret not configured.' });
+    }
+
+    const signature = String(req.headers['x-razorpay-signature'] || '');
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
+    const expectedSig = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+
+    if (!signature || !safeEqual(signature, expectedSig)) {
+      return res.status(400).json({ error: 'Invalid Razorpay webhook signature.' });
+    }
+
+    const event = JSON.parse(rawBody.toString('utf8'));
+    const eventType = event.event;
+
+    if (eventType === 'payment.captured' || eventType === 'order.paid') {
+      const paymentEntity = event.payload?.payment?.entity || {};
+      const orderEntity = event.payload?.order?.entity || {};
+      const paymentId = String(paymentEntity.id || '').trim();
+      const orderId = String(paymentEntity.order_id || orderEntity.id || '').trim();
+      const amountRs = Math.round(Number(paymentEntity.amount || orderEntity.amount || 0) / 100);
+      const contact10 = String(paymentEntity.contact || '').replace(/\D/g, '').slice(-10);
+      const email = String(paymentEntity.email || '').trim().toLowerCase();
+      const buyerName = String(paymentEntity.notes?.name || paymentEntity.notes?.full_name || 'Guest').trim();
+
+      if (paymentId) {
+        const existingTxnBookingId = await findBookingIdByTransactionId(paymentId);
+        if (existingTxnBookingId) {
+          return res.status(200).json({ received: true, duplicate: true, bookingId: existingTxnBookingId });
+        }
+      }
+
+      let bookingId =
+        paymentEntity.notes?.bookingId ||
+        orderEntity.notes?.bookingId ||
+        orderEntity.receipt ||
+        '';
+
+      let booking = bookingId ? await getBooking(String(bookingId).trim().toUpperCase()) : null;
+
+      // Match pending booking from Payment Page by phone/email & amount if notes.bookingId is absent
+      if (!booking && (contact10 || email)) {
+        const all = await listBookings('ALL');
+        booking = all.find(
+          (b) =>
+            (b.status === 'PAYMENT_INITIATED' || b.status === 'PENDING_VERIFICATION') &&
+            ((contact10 && b.booker_phone === contact10) || (email && b.booker_email === email)) &&
+            (!amountRs || Number(b.total_amount) === amountRs)
+        );
+      }
+
+      const origin = `${req.protocol}://${req.get('host')}`;
+
+      if (!booking && contact10) {
+        // Direct payment via Razorpay Payment Page (https://rzp.io/rzp/ZdVZ5pd1) without prior form init
+        const newId = `ME27-${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+        const now = new Date().toISOString();
+        const sig = signTicket(newId, contact10, amountRs);
+        booking = await createBooking({
+          id: newId,
+          booker_name: buyerName,
+          booker_email: email || `${contact10}@malgudievents.in`,
+          booker_phone: contact10,
+          guest_names: '',
+          items_json: JSON.stringify([{ tierId: 'razorpay_page', name: 'Event Pass (Razorpay Page)', unitPrice: amountRs, qty: 1, guestsPerUnit: 1 }]),
+          total_guests: 1,
+          total_amount: amountRs,
+          status: 'APPROVED',
+          payment_mode: 'RAZORPAY_PAYMENT_PAGE',
+          utr_number: paymentId || orderId,
+          razorpay_payment_id: paymentId,
+          razorpay_order_id: orderId,
+          verified_at: now,
+          verified_by: `RAZORPAY_WEBHOOK_${eventType.toUpperCase()}`,
+          ticket_signature: sig,
+          checked_in: 0,
+          checked_in_at: null,
+          expires_at: now,
+          created_at: now,
+        });
+      } else if (booking && booking.status !== 'APPROVED' && booking.status !== 'CONFIRMED') {
+        const sig = signTicket(booking.id, booking.booker_phone, booking.total_amount);
+        booking = await updateBooking(booking.id, {
+          status: 'APPROVED',
+          payment_mode: 'RAZORPAY_PAYMENT_PAGE',
+          utr_number: paymentId || booking.utr_number,
+          razorpay_payment_id: paymentId,
+          razorpay_order_id: orderId || booking.razorpay_order_id,
+          verified_at: new Date().toISOString(),
+          verified_by: `RAZORPAY_WEBHOOK_${eventType.toUpperCase()}`,
+          ticket_signature: sig,
+          rejection_reason: null,
+        });
+      }
+
+      if (booking) {
+        const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
+        try {
+          await sendTicketEmail(booking, ticketUrl);
+        } catch (mailErr) {
+          console.error('Razorpay webhook email warning:', mailErr.message);
+        }
+        await logAudit({
+          bookingId: booking.id,
+          action: 'RAZORPAY_WEBHOOK_APPROVED',
+          actor: 'RAZORPAY_WEBHOOK',
+          details: `Payment: ${paymentId}, Order: ${orderId}`,
+          ipAddress: getClientIp(req),
+        });
+      }
+    }
+
+    res.status(200).json({ received: true });
+  } catch (err) {
+    console.error('Razorpay webhook error:', err);
+    res.status(500).json({ error: 'Webhook processing failed.' });
+  }
+});
+
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
