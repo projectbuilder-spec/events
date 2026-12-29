@@ -366,9 +366,9 @@
         tbody.innerHTML = bookings
           .map((b) => {
             const itemsStr = b.items.map((i) => `${i.name} × ${i.qty}`).join(', ');
-            const proofCell = b.utr_number
-              ? `<div><strong>${b.utr_number}</strong></div>
-                 <button type="button" class="btn-outline view-ss-btn" data-id="${b.id}" style="padding:4px 10px;font-size:0.75rem;margin-top:4px;">View Screenshot</button>`
+            const proofCell = b.hasScreenshot || b.utr_number
+              ? `<div><strong>${b.utr_number || 'Screenshot Uploaded'}</strong></div>
+                 ${b.hasScreenshot ? `<button type="button" class="btn-outline view-ss-btn" data-id="${b.id}" style="padding:4px 10px;font-size:0.75rem;margin-top:4px;">View Screenshot</button>` : ''}`
               : '<span style="color:var(--text-muted);">Awaiting upload</span>';
 
             const actions =

@@ -156,7 +156,7 @@ function buildWhatsAppTicketMessage(booking, ticketUrl) {
   const payLine =
     booking.payment_mode === 'OWNER_DIRECT'
       ? 'Direct Owner Issue (Verified)'
-      : `UPI Verified (UTR: ${booking.utr_number || 'N/A'}) • ₹${Number(booking.total_amount).toLocaleString('en-IN')}`;
+      : `UPI Paid (₹${Number(booking.total_amount).toLocaleString('en-IN')})`;
 
   const lines = [
     '✨ *MALGUDI EVENTS — NEW YEAR CELEBRATION 2027* ✨',
@@ -484,7 +484,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
   }
 });
 
-// Step 2: Submit UTR + Payment Screenshot (moves to PENDING_VERIFICATION)
+// Step 2: Submit Payment Screenshot -> immediately issue E-Ticket + WhatsApp + Gmail
 app.post(
   '/api/bookings/:bookingId/submit-proof',
   proofSubmitLimiter,
@@ -492,7 +492,7 @@ app.post(
   async (req, res) => {
     try {
       const { bookingId } = req.params;
-      const { paymentToken, utrNumber } = req.body || {};
+      const { paymentToken } = req.body || {};
 
       const tokenData = verifyToken(paymentToken);
       if (!tokenData || tokenData.bookingId !== bookingId || tokenData.purpose !== 'submit_payment_proof') {
@@ -511,20 +511,6 @@ app.post(
         return res.status(410).json({ error: 'Payment window expired (5 mins). Please start a new booking.' });
       }
 
-      const cleanUtr = String(utrNumber || '').trim().toUpperCase();
-      if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
-        return res.status(400).json({
-          error: 'Please enter a valid 12-digit UPI UTR / Transaction Reference Number (10-24 alphanumeric characters).',
-        });
-      }
-
-      const existingUtrBookingId = await findBookingIdByUtr(cleanUtr);
-      if (existingUtrBookingId && existingUtrBookingId !== bookingId) {
-        return res.status(409).json({
-          error: 'This UTR / Transaction Reference has already been used for another booking.',
-        });
-      }
-
       if (!req.file || !req.file.buffer) {
         return res.status(400).json({ error: 'Payment screenshot is required.' });
       }
@@ -537,34 +523,64 @@ app.post(
       }
 
       const submittedAt = new Date().toISOString();
+      const ticketSignature = signTicket(booking.id, booking.booker_phone, booking.total_amount);
+
       const updatedBooking = await updateBooking(bookingId, {
-        status: 'PENDING_VERIFICATION',
-        utr_number: cleanUtr,
+        status: 'APPROVED',
+        payment_mode: 'UPI_SCREENSHOT',
         screenshot_base64: req.file.buffer.toString('base64'),
         screenshot_mime: detected.mime,
         payment_submitted_at: submittedAt,
-      });
-
-      await logAudit({
-        bookingId,
-        action: 'PROOF_SUBMITTED',
-        actor: booking.booker_phone,
-        details: `UTR: ${cleanUtr}`,
-        ipAddress: getClientIp(req),
+        verified_at: submittedAt,
+        verified_by: 'AUTO_PROOF_SUBMIT',
+        ticket_signature: ticketSignature,
       });
 
       const origin = `${req.protocol}://${req.get('host')}`;
       const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(booking.booker_phone)}`;
-      const waPendingMsg = buildWhatsAppPendingMessage(updatedBooking, ticketUrl);
-      const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waPendingMsg);
+
+      let emailResult = { sent: false };
+      try {
+        emailResult = await sendTicketEmail(updatedBooking, ticketUrl);
+      } catch (mailErr) {
+        console.error('Email dispatch warning:', mailErr.message);
+        emailResult = { sent: false, reason: mailErr.message };
+      }
+
+      const whatsappMessage = buildWhatsAppTicketMessage(updatedBooking, ticketUrl);
+      const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, whatsappMessage);
+      let whatsappCloudResult = { sent: false, mode: 'wa_me_link' };
+      try {
+        whatsappCloudResult = await sendWhatsAppCloudIfConfigured(booking.booker_phone, whatsappMessage);
+      } catch (waErr) {
+        console.error('WhatsApp Cloud API warning:', waErr.message);
+      }
+
+      const qrPayload = JSON.stringify({ id: booking.id, sig: ticketSignature });
+      const ticketQrDataUrl = await QRCode.toDataURL(qrPayload, {
+        width: 260,
+        margin: 2,
+        color: { dark: '#1a0a0e', light: '#ffffff' },
+      });
+
+      await logAudit({
+        bookingId,
+        action: 'PROOF_SUBMITTED_TICKET_ISSUED',
+        actor: booking.booker_phone,
+        details: `Email sent: ${emailResult.sent}, WA: ${whatsappCloudResult.mode}`,
+        ipAddress: getClientIp(req),
+      });
 
       res.json({
         bookingId,
-        status: 'PENDING_VERIFICATION',
+        status: 'APPROVED',
         ticketUrl,
+        ticketQrDataUrl,
+        ticketSignature,
         whatsappUrl,
-        message:
-          'Payment proof received! Our team is verifying the credit in the owner UPI account. Your soft-copy ticket will unlock automatically once verified.',
+        whatsappCloudResult,
+        emailResult,
+        message: 'Payment screenshot received! Your E-Ticket is ready and sent to WhatsApp & Email.',
       });
     } catch (err) {
       console.error('Error submitting payment proof:', err);

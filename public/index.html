@@ -170,48 +170,46 @@
         <div>
           <form id="proof-form">
             <div class="alert" style="background:rgba(245,197,66,0.1);border:1px solid rgba(245,197,66,0.35);color:#ffe699;">
-              <strong>Important:</strong> After paying to the UPI ID, enter your 12-digit UTR / Reference Number and upload the payment screenshot below. Your soft-copy ticket will be issued once the owner confirms receipt in their UPI account.
+              <strong>Instant E-Ticket:</strong> After paying to <strong>mamathadhatri@ybl</strong>, upload your payment screenshot below. Your New Year 2027 E-Ticket will unlock immediately and be sent to your WhatsApp &amp; Email!
             </div>
 
             <div class="form-group">
-              <label class="form-label" for="utrNumber">UPI UTR / Transaction Reference Number *</label>
-              <input class="form-input" id="utrNumber" name="utrNumber" type="text" required minlength="10" maxlength="24" placeholder="e.g. 436412345678" style="text-transform:uppercase;" />
-            </div>
-
-            <div class="form-group">
-              <label class="form-label">Upload Payment Screenshot (PNG / JPG / WebP, max 5MB) *</label>
+              <label class="form-label">Upload Payment Screenshot (PNG / JPG / WebP, max 3MB) *</label>
               <label class="upload-dropzone" for="screenshotInput" style="display:block;">
                 <input id="screenshotInput" name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" required style="display:none;" />
                 <div style="font-size:1.4rem; margin-bottom:4px;">📸</div>
                 <div style="font-weight:700; color:var(--gold);" id="upload-label">Click to select payment screenshot</div>
-                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">Verified via magic-byte inspection • Stored privately for owner verification</div>
+                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">Verified via magic-byte inspection • Instant E-Ticket unlock</div>
                 <img id="screenshot-preview" class="preview-img hidden" alt="Screenshot Preview" />
               </label>
             </div>
 
             <button type="submit" id="submit-proof-btn" class="btn-gold">
-              Submit Payment Proof for Owner Verification ✓
+              Submit Screenshot &amp; Get E-Ticket Immediately ✓
             </button>
           </form>
         </div>
       </div>
     </section>
 
-    <!-- STEP 3: PENDING VERIFICATION CONFIRMATION -->
+    <!-- STEP 3: INSTANT E-TICKET ISSUED (WHATSAPP + GMAIL + SOFT COPY) -->
     <section id="step-pending" class="card hidden" style="text-align:center; padding: 36px 24px;">
-      <div style="font-size:3rem; margin-bottom:10px;">⏳</div>
-      <span class="status-pill status-PENDING_VERIFICATION" style="margin-bottom:14px;">Pending Owner UPI Verification</span>
-      <h2 class="section-title" style="font-size:1.6rem;">Payment Proof Submitted Successfully!</h2>
-      <p style="max-width:600px; margin:10px auto 22px; color:var(--text-muted);">
-        Your Booking ID is <strong id="pending-booking-id" style="color:var(--gold);"></strong>.
-        Once the event owner confirms the amount in their UPI account, your <strong>New Year 2027 Soft-Copy E-Ticket</strong> will be unlocked and emailed to you.
+      <div style="font-size:3rem; margin-bottom:10px;">🎉</div>
+      <span class="status-pill status-APPROVED" style="margin-bottom:14px;">✓ E-Ticket Issued Immediately</span>
+      <h2 class="section-title" style="font-size:1.6rem;">Your New Year 2027 E-Ticket is Ready!</h2>
+      <p style="max-width:600px; margin:10px auto 18px; color:var(--text-muted);">
+        Ticket ID: <strong id="pending-booking-id" style="color:var(--gold);"></strong>.
+        <span id="email-dispatch-note"></span>
       </p>
+      <div style="background:#fff; padding:14px; border-radius:14px; width:fit-content; margin:0 auto 20px;">
+        <img id="instant-ticket-qr" src="" alt="Your Gate Entry QR" style="width:190px; height:190px; display:block;" />
+      </div>
       <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
         <a id="track-ticket-link" href="/ticket.html" class="btn-gold" style="width:auto; padding:12px 28px; text-decoration:none;">
-          Track Status &amp; Download Ticket →
+          View &amp; Download Full E-Ticket →
         </a>
         <a id="pending-wa-link" href="#" target="_blank" class="btn-outline" style="border-color:#22c55e; color:#86efac;">
-          📲 Receive Booking Details on WhatsApp
+          📲 Receive E-Ticket on WhatsApp
         </a>
         <button type="button" onclick="window.location.reload()" class="btn-outline">Book Another Pass</button>
       </div>

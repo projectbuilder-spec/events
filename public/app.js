@@ -312,7 +312,7 @@
     reader.readAsDataURL(file);
   });
 
-  // Step 2 Submit -> Upload Screenshot & UTR
+  // Step 2 Submit -> Upload Screenshot -> Immediate E-Ticket + WhatsApp + Email
   document.getElementById('proof-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     clearAlert();
@@ -320,12 +320,11 @@
 
     const btn = document.getElementById('submit-proof-btn');
     btn.disabled = true;
-    btn.textContent = 'Uploading & Securing Proof...';
+    btn.textContent = 'Generating E-Ticket & Sending...';
 
     try {
       const formData = new FormData();
       formData.append('paymentToken', currentPaymentSession.paymentToken);
-      formData.append('utrNumber', document.getElementById('utrNumber').value.trim().toUpperCase());
       formData.append('screenshot', screenshotInput.files[0]);
 
       const res = await fetch(`/api/bookings/${currentPaymentSession.bookingId}/submit-proof`, {
@@ -342,7 +341,14 @@
       document.getElementById('step-pending').classList.remove('hidden');
       document.getElementById('pending-booking-id').textContent = data.bookingId;
       document.getElementById('track-ticket-link').href =
-        `/ticket.html?id=${encodeURIComponent(data.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
+        data.ticketUrl || `/ticket.html?id=${encodeURIComponent(data.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
+      if (data.ticketQrDataUrl) {
+        document.getElementById('instant-ticket-qr').src = data.ticketQrDataUrl;
+      }
+      document.getElementById('email-dispatch-note').textContent = data.emailResult?.sent
+        ? 'Your E-Ticket has also been sent to your Gmail/Email!'
+        : 'Download your soft-copy E-Ticket or open it in WhatsApp below.';
+
       if (data.whatsappUrl) {
         document.getElementById('pending-wa-link').href = data.whatsappUrl;
         window.open(data.whatsappUrl, '_blank');
@@ -350,7 +356,7 @@
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
-      btn.textContent = 'Submit Payment Proof for Owner Verification ✓';
+      btn.textContent = 'Submit Screenshot & Get E-Ticket Immediately ✓';
     }
   });
 

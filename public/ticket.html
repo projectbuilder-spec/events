@@ -184,7 +184,7 @@
         document.getElementById('t-phone').textContent = `+91 ${data.bookerPhone} • ${data.bookerEmail}`;
         document.getElementById('t-id').textContent = data.bookingId;
         document.getElementById('t-guests').textContent = `${data.totalGuests} Guest${data.totalGuests > 1 ? 's' : ''}`;
-        document.getElementById('t-utr').textContent = data.utrNumber;
+        document.getElementById('t-utr').textContent = data.utrNumber || 'UPI Screenshot Verified';
         document.getElementById('t-amount').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
         document.getElementById('t-qr').src = data.ticketQrDataUrl;
         if (data.whatsappUrl) {

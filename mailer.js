@@ -56,7 +56,7 @@ async function sendTicketEmail(booking, ticketUrl) {
         </div>
         <p style="margin:0 0 14px;font-size:15px;">Dear <strong>${booking.booker_name}</strong>,</p>
         <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#e5d3b3;">
-          Your UPI payment (UTR: <strong style="color:#f5c542;">${booking.utr_number}</strong>) has been verified! Welcome to Shivamogga's grandest New Year 2027 celebration.
+          Your booking payment${booking.utr_number ? ` (Ref: <strong style="color:#f5c542;">${booking.utr_number}</strong>)` : ''} is confirmed! Welcome to Shivamogga's grandest New Year 2027 celebration.
         </p>
         <table style="width:100%;border-collapse:collapse;margin-bottom:20px;font-size:14px;">
           ${itemsHtml}
