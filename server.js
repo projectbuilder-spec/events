@@ -379,7 +379,7 @@ function buildUpiUri(upiId, ownerName, amount, bookingId, scheme = 'upi://pay') 
 }
 
 function buildAllUpiLinks(upiId, ownerName, amount, bookingId) {
-  // Clean P2P-safe QR URI (omits merchant-only `tr` parameter which triggers NPCI security decline on personal @ybl VPAs)
+  // Clean P2P-safe QR URI (omits merchant-only `tr` parameter)
   const qrQuery = new URLSearchParams({
     pa: upiId,
     pn: ownerName,
@@ -388,8 +388,16 @@ function buildAllUpiLinks(upiId, ownerName, amount, bookingId) {
     tn: `MalgudiNY2027 ${bookingId}`,
   }).toString();
 
+  // Universal P2P QR without locked amount (avoids NPCI "Payment is not permitted" on personal @ybl VPAs)
+  const openAmountQuery = new URLSearchParams({
+    pa: upiId,
+    pn: ownerName,
+    cu: 'INR',
+  }).toString();
+
   return {
     upiUri: `upi://pay?${qrQuery}`,
+    openAmountUpiUri: `upi://pay?${openAmountQuery}`,
     gpayUri: `tez://upi/pay?${qrQuery}`,
     gpayIosUri: `gpay://upi/pay?${qrQuery}`,
     gpayAndroidIntent: `intent://upi/pay?${qrQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`,
@@ -1004,6 +1012,11 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
       margin: 2,
       color: { dark: '#1a0a0e', light: '#ffffff' },
     });
+    const openAmountQrDataUrl = await QRCode.toDataURL(upiLinks.openAmountUpiUri, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#1a0a0e', light: '#ffffff' },
+    });
 
     const paymentToken = signToken({
       bookingId,
@@ -1034,6 +1047,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
         ownerName,
         ...upiLinks,
         qrDataUrl: upiQrDataUrl,
+        openAmountQrDataUrl,
       },
       bankDetails: {
         accountNumber: bankAccount,

@@ -261,8 +261,24 @@
 
       document.getElementById('pay-booking-id').textContent = data.bookingId;
       document.getElementById('pay-amount-display').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
-      document.getElementById('upi-qr-img').src = data.upi.qrDataUrl;
+      // Default to open-amount P2P QR if PhonePe Merchant PG is not enabled (avoids NPCI "payment is not permitted" on personal VPAs)
+      const initialQr = data.phonepeEnabled ? data.upi.qrDataUrl : (data.upi.openAmountQrDataUrl || data.upi.qrDataUrl);
+      document.getElementById('upi-qr-img').src = initialQr;
+      document.getElementById('download-qr-btn').href = initialQr;
       document.getElementById('upi-id-label').textContent = data.upi.upiId;
+      let usingOpenQr = !data.phonepeEnabled;
+      document.getElementById('toggle-qr-mode-btn').textContent = usingOpenQr
+        ? 'Switch to Exact-Amount QR'
+        : 'Switch to Open-Amount QR (If App Blocks Fixed Amount)';
+      document.getElementById('toggle-qr-mode-btn').onclick = () => {
+        usingOpenQr = !usingOpenQr;
+        const nextSrc = usingOpenQr ? (data.upi.openAmountQrDataUrl || data.upi.qrDataUrl) : data.upi.qrDataUrl;
+        document.getElementById('upi-qr-img').src = nextSrc;
+        document.getElementById('download-qr-btn').href = nextSrc;
+        document.getElementById('toggle-qr-mode-btn').textContent = usingOpenQr
+          ? 'Switch to Exact-Amount QR'
+          : 'Switch to Open-Amount QR (If App Blocks Fixed Amount)';
+      };
 
       const isAndroid = /Android/i.test(navigator.userAgent);
       const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
