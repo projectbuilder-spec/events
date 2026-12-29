@@ -145,6 +145,48 @@
         </section>
       </div>
 
+      <!-- Boss-Only Family & VIP Coupons -->
+      <section class="card" style="margin-bottom: 24px;">
+        <h3 class="section-title" style="font-size:1.15rem;">🏷️ Family &amp; Boss Coupons (Only Owner Can Manage &amp; Share)</h3>
+        <p class="section-sub" style="margin-bottom:14px;">Default family coupons: <strong style="color:var(--gold);">FAMILY5</strong> (5% off) and <strong style="color:var(--gold);">FAMILY10</strong> (10% off). Create or toggle coupons below.</p>
+
+        <form id="coupon-create-form" style="display:grid; grid-template-columns: 1.2fr 0.8fr 0.8fr 1.2fr auto; gap:10px; align-items:end; margin-bottom:18px;">
+          <div>
+            <label class="form-label" for="cp-code">Coupon Code *</label>
+            <input class="form-input" id="cp-code" type="text" required placeholder="e.g. FAMILY15" style="text-transform:uppercase;" />
+          </div>
+          <div>
+            <label class="form-label" for="cp-pct">Discount % *</label>
+            <input class="form-input" id="cp-pct" type="number" required min="1" max="100" placeholder="10" />
+          </div>
+          <div>
+            <label class="form-label" for="cp-max">Max Uses (Optional)</label>
+            <input class="form-input" id="cp-max" type="number" min="1" placeholder="Unlimited" />
+          </div>
+          <div>
+            <label class="form-label" for="cp-note">Note (Optional)</label>
+            <input class="form-input" id="cp-note" type="text" placeholder="For family" />
+          </div>
+          <button type="submit" class="btn-gold" style="width:auto; padding:11px 18px;">+ Add Coupon</button>
+        </form>
+
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Discount</th>
+                <th>Used</th>
+                <th>Note</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="coupons-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Direct Owner Ticket Issuance (No Payment Gateway) -->
       <section class="card" style="margin-bottom: 24px;">
         <h3 class="section-title" style="font-size:1.15rem;">🎟️ Direct Owner Ticket Issuance (No Payment Gateway)</h3>
@@ -272,6 +314,47 @@
         document.getElementById('set-name').value = data.settings.ownerName || '';
 
         renderBookings(data.bookings || []);
+        loadCoupons();
+      }
+
+      async function loadCoupons() {
+        const res = await fetch('/api/admin/coupons');
+        if (!res.ok) return;
+        const data = await res.json();
+        const tbody = document.getElementById('coupons-tbody');
+        tbody.innerHTML = (data.coupons || [])
+          .map(
+            (c) => `
+            <tr>
+              <td><strong style="color:var(--gold);">${c.code}</strong></td>
+              <td><strong>${c.discountPercent}% OFF</strong></td>
+              <td>${c.usedCount || 0}${c.maxUses ? ' / ' + c.maxUses : ''}</td>
+              <td style="color:var(--text-muted);">${c.note || '—'}</td>
+              <td><span class="status-pill ${c.active ? 'status-APPROVED' : 'status-REJECTED'}">${c.active ? 'ACTIVE' : 'DISABLED'}</span></td>
+              <td>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn-outline toggle-cp-btn" data-code="${c.code}" style="padding:4px 10px;font-size:0.75rem;">${c.active ? 'Disable' : 'Enable'}</button>
+                  <button type="button" class="btn-outline del-cp-btn" data-code="${c.code}" style="padding:4px 10px;font-size:0.75rem;border-color:#ef4444;color:#fca5a5;">Delete</button>
+                </div>
+              </td>
+            </tr>
+          `
+          )
+          .join('');
+
+        tbody.querySelectorAll('.toggle-cp-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            await fetch(`/api/admin/coupons/${encodeURIComponent(btn.dataset.code)}/toggle`, { method: 'POST' });
+            loadCoupons();
+          });
+        });
+        tbody.querySelectorAll('.del-cp-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            if (!confirm(`Delete coupon ${btn.dataset.code}?`)) return;
+            await fetch(`/api/admin/coupons/${encodeURIComponent(btn.dataset.code)}`, { method: 'DELETE' });
+            loadCoupons();
+          });
+        });
       }
 
       function renderBookings(bookings) {
@@ -434,6 +517,27 @@
           outEl.style.color = '#fca5a5';
           outEl.textContent = `✗ ${data.error || 'Invalid ticket'}`;
         }
+      });
+
+      document.getElementById('coupon-create-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await fetch('/api/admin/coupons', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: document.getElementById('cp-code').value.trim().toUpperCase(),
+            discountPercent: Number(document.getElementById('cp-pct').value),
+            maxUses: document.getElementById('cp-max').value.trim(),
+            note: document.getElementById('cp-note').value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'Could not save coupon');
+          return;
+        }
+        e.target.reset();
+        loadCoupons();
       });
 
       document.getElementById('direct-issue-form').addEventListener('submit', async (e) => {

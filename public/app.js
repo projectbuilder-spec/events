@@ -58,6 +58,7 @@
   // State
   let tiers = [];
   const quantities = {};
+  let appliedCoupon = null; // { code, discountPercent }
   let currentPaymentSession = null;
   let payTimerInterval = null;
 
@@ -147,14 +148,46 @@
       `;
       btn.disabled = true;
     } else {
+      const discount = appliedCoupon ? Math.round((total * appliedCoupon.discountPercent) / 100) : 0;
+      const finalTotal = Math.max(1, total - discount);
       summaryEl.innerHTML = `
         ${lines.join('')}
         <div class="summary-line"><span style="color:var(--text-muted);">Total Guests Admitted</span><span>${totalGuests} Guest${totalGuests > 1 ? 's' : ''}</span></div>
-        <div class="summary-total"><span>Total Payable</span><span>₹${total.toLocaleString('en-IN')}</span></div>
+        ${appliedCoupon ? `<div class="summary-line" style="color:#86efac;"><span>Coupon ${appliedCoupon.code} (${appliedCoupon.discountPercent}% OFF)</span><span>−₹${discount.toLocaleString('en-IN')}</span></div>` : ''}
+        <div class="summary-total"><span>Total Payable</span><span>₹${finalTotal.toLocaleString('en-IN')}</span></div>
       `;
       btn.disabled = false;
     }
   }
+
+  document.getElementById('apply-coupon-btn').addEventListener('click', async () => {
+    const code = document.getElementById('couponInput').value.trim().toUpperCase();
+    const fb = document.getElementById('coupon-feedback');
+    if (!code) {
+      appliedCoupon = null;
+      fb.textContent = '';
+      renderSummary();
+      return;
+    }
+    try {
+      const res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Invalid coupon');
+      appliedCoupon = { code: data.code, discountPercent: data.discountPercent };
+      fb.style.color = '#86efac';
+      fb.textContent = `✓ Coupon ${data.code} applied (${data.discountPercent}% off)!`;
+      renderSummary();
+    } catch (err) {
+      appliedCoupon = null;
+      fb.style.color = '#fca5a5';
+      fb.textContent = err.message;
+      renderSummary();
+    }
+  });
 
   // Step 1 Submit -> Initialize UPI Payment
   document.getElementById('booking-form').addEventListener('submit', async (e) => {
@@ -179,6 +212,7 @@
         bookerPhone: document.getElementById('bookerPhone').value.trim(),
         bookerEmail: document.getElementById('bookerEmail').value.trim(),
         guestNames: document.getElementById('guestNames').value.trim(),
+        couponCode: appliedCoupon ? appliedCoupon.code : '',
         items,
       };
 

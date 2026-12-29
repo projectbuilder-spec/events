@@ -20,12 +20,14 @@ const storePath = path.join(dataDir, 'store.json');
 
 function loadLocalStore() {
   if (!fs.existsSync(storePath)) {
-    return { bookings: {}, utrIndex: {}, settings: {}, auditLogs: [] };
+    return { bookings: {}, utrIndex: {}, settings: {}, coupons: {}, auditLogs: [] };
   }
   try {
-    return JSON.parse(fs.readFileSync(storePath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+    if (!parsed.coupons) parsed.coupons = {};
+    return parsed;
   } catch {
-    return { bookings: {}, utrIndex: {}, settings: {}, auditLogs: [] };
+    return { bookings: {}, utrIndex: {}, settings: {}, coupons: {}, auditLogs: [] };
   }
 }
 
@@ -188,6 +190,89 @@ async function logAudit({ bookingId = null, action, actor, details = '', ipAddre
   saveLocalStore(store);
 }
 
+const DEFAULT_COUPONS = [
+  { code: 'FAMILY5', discountPercent: 5, active: true, maxUses: null, usedCount: 0, note: 'Boss Family 5% Off', createdAt: '2026-12-29T00:00:00.000Z' },
+  { code: 'FAMILY10', discountPercent: 10, active: true, maxUses: null, usedCount: 0, note: 'Boss Family 10% Off', createdAt: '2026-12-29T00:00:00.000Z' },
+];
+
+async function ensureDefaultCoupons() {
+  if (USE_KV) {
+    const initialized = await kvCommand(['GET', 'coupons:seeded']);
+    if (!initialized) {
+      for (const c of DEFAULT_COUPONS) {
+        await kvCommand(['SET', `coupon:${c.code}`, JSON.stringify(c)]);
+        await kvCommand(['SADD', 'coupons:codes', c.code]);
+      }
+      await kvCommand(['SET', 'coupons:seeded', '1']);
+    }
+    return;
+  }
+  const store = loadLocalStore();
+  if (!store.coupons || Object.keys(store.coupons).length === 0) {
+    store.coupons = store.coupons || {};
+    for (const c of DEFAULT_COUPONS) {
+      store.coupons[c.code] = c;
+    }
+    saveLocalStore(store);
+  }
+}
+
+async function getCoupon(code) {
+  await ensureDefaultCoupons();
+  const clean = String(code || '').trim().toUpperCase();
+  if (!clean) return null;
+  if (USE_KV) {
+    const raw = await kvCommand(['GET', `coupon:${clean}`]);
+    return raw ? JSON.parse(raw) : null;
+  }
+  const store = loadLocalStore();
+  return store.coupons[clean] || null;
+}
+
+async function upsertCoupon(coupon) {
+  await ensureDefaultCoupons();
+  const clean = String(coupon.code || '').trim().toUpperCase();
+  const normalized = { ...coupon, code: clean };
+  if (USE_KV) {
+    await kvCommand(['SET', `coupon:${clean}`, JSON.stringify(normalized)]);
+    await kvCommand(['SADD', 'coupons:codes', clean]);
+    return normalized;
+  }
+  const store = loadLocalStore();
+  store.coupons[clean] = normalized;
+  saveLocalStore(store);
+  return normalized;
+}
+
+async function listCoupons() {
+  await ensureDefaultCoupons();
+  if (USE_KV) {
+    const codes = (await kvCommand(['SMEMBERS', 'coupons:codes'])) || [];
+    const list = [];
+    for (const code of codes) {
+      const c = await getCoupon(code);
+      if (c) list.push(c);
+    }
+    return list.sort((a, b) => a.discountPercent - b.discountPercent);
+  }
+  const store = loadLocalStore();
+  return Object.values(store.coupons || {}).sort((a, b) => a.discountPercent - b.discountPercent);
+}
+
+async function deleteCoupon(code) {
+  const clean = String(code || '').trim().toUpperCase();
+  if (USE_KV) {
+    await kvCommand(['DEL', `coupon:${clean}`]);
+    await kvCommand(['SREM', 'coupons:codes', clean]);
+    return;
+  }
+  const store = loadLocalStore();
+  if (store.coupons && store.coupons[clean]) {
+    delete store.coupons[clean];
+    saveLocalStore(store);
+  }
+}
+
 module.exports = {
   IS_VERCEL,
   USE_KV,
@@ -200,4 +285,8 @@ module.exports = {
   listBookings,
   getStats,
   logAudit,
+  getCoupon,
+  upsertCoupon,
+  listCoupons,
+  deleteCoupon,
 };

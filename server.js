@@ -18,6 +18,10 @@ const {
   listBookings,
   getStats,
   logAudit,
+  getCoupon,
+  upsertCoupon,
+  listCoupons,
+  deleteCoupon,
 } = require('./db');
 const {
   safeEqual,
@@ -297,10 +301,35 @@ app.get('/api/poster-qr', async (req, res) => {
   }
 });
 
+// Validate a coupon code (public)
+app.post('/api/coupons/validate', bookingInitLimiter, async (req, res) => {
+  try {
+    const cleanCode = String(req.body?.code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{3,24}$/.test(cleanCode)) {
+      return res.status(400).json({ error: 'Invalid coupon code format.' });
+    }
+    const coupon = await getCoupon(cleanCode);
+    if (!coupon || !coupon.active) {
+      return res.status(404).json({ error: 'Coupon code is invalid or inactive.' });
+    }
+    if (coupon.maxUses !== null && coupon.maxUses !== undefined && coupon.usedCount >= coupon.maxUses) {
+      return res.status(409).json({ error: 'This coupon has reached its maximum usage limit.' });
+    }
+    res.json({
+      valid: true,
+      code: coupon.code,
+      discountPercent: coupon.discountPercent,
+    });
+  } catch (err) {
+    console.error('Coupon validation error:', err);
+    res.status(500).json({ error: 'Could not validate coupon.' });
+  }
+});
+
 // Step 1: Initialize booking & lock exact UPI payment amount
 app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
   try {
-    const { bookerName, bookerEmail, bookerPhone, guestNames, items } = req.body || {};
+    const { bookerName, bookerEmail, bookerPhone, guestNames, items, couponCode } = req.body || {};
 
     const cleanName = String(bookerName || '').trim();
     const cleanEmail = String(bookerEmail || '').trim().toLowerCase();
@@ -320,7 +349,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Please select at least one ticket.' });
     }
 
-    let totalAmount = 0;
+    let subtotalAmount = 0;
     let totalGuests = 0;
     const normalizedItems = [];
 
@@ -330,7 +359,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
       if (!tier || !Number.isInteger(qty) || qty < 1 || qty > 20) {
         return res.status(400).json({ error: 'Invalid ticket selection or quantity (1-20).' });
       }
-      totalAmount += tier.price * qty;
+      subtotalAmount += tier.price * qty;
       totalGuests += tier.guestsPerUnit * qty;
       normalizedItems.push({
         tierId: tier.id,
@@ -340,6 +369,24 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
         guestsPerUnit: tier.guestsPerUnit,
       });
     }
+
+    let appliedCoupon = null;
+    let discountAmount = 0;
+    const cleanCoupon = String(couponCode || '').trim().toUpperCase();
+    if (cleanCoupon) {
+      const coupon = await getCoupon(cleanCoupon);
+      if (!coupon || !coupon.active) {
+        return res.status(400).json({ error: 'Coupon code is invalid or inactive.' });
+      }
+      if (coupon.maxUses !== null && coupon.maxUses !== undefined && coupon.usedCount >= coupon.maxUses) {
+        return res.status(409).json({ error: 'This coupon has reached its maximum usage limit.' });
+      }
+      discountAmount = Math.round((subtotalAmount * coupon.discountPercent) / 100);
+      appliedCoupon = { code: coupon.code, discountPercent: coupon.discountPercent };
+      await upsertCoupon({ ...coupon, usedCount: (coupon.usedCount || 0) + 1 });
+    }
+
+    const totalAmount = Math.max(1, subtotalAmount - discountAmount);
 
     const bookingId = generateBookingId();
     const now = new Date();
@@ -353,6 +400,9 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
       guest_names: cleanGuests,
       items_json: JSON.stringify(normalizedItems),
       total_guests: totalGuests,
+      subtotal_amount: subtotalAmount,
+      discount_amount: discountAmount,
+      coupon_code: appliedCoupon ? appliedCoupon.code : null,
       total_amount: totalAmount,
       status: 'PAYMENT_INITIATED',
       utr_number: null,
@@ -893,6 +943,61 @@ app.post('/api/admin/settings', requireAdmin, async (req, res) => {
   });
 
   res.json({ ok: true, ownerUpiId: cleanUpi, ownerName: cleanName });
+});
+
+// Owner Coupon Management (Boss Only)
+app.get('/api/admin/coupons', requireAdmin, async (req, res) => {
+  const coupons = await listCoupons();
+  res.json({ coupons });
+});
+
+app.post('/api/admin/coupons', requireAdmin, async (req, res) => {
+  const { code, discountPercent, maxUses, note } = req.body || {};
+  const cleanCode = String(code || '').trim().toUpperCase();
+  const pct = Number(discountPercent);
+  const parsedMax = maxUses === '' || maxUses === null || maxUses === undefined ? null : Number(maxUses);
+
+  if (!/^[A-Z0-9_-]{3,24}$/.test(cleanCode)) {
+    return res.status(400).json({ error: 'Coupon code must be 3-24 uppercase letters/numbers (e.g. FAMILY15).' });
+  }
+  if (!Number.isFinite(pct) || pct < 1 || pct > 100) {
+    return res.status(400).json({ error: 'Discount percent must be between 1 and 100.' });
+  }
+  if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 1)) {
+    return res.status(400).json({ error: 'Max uses must be a positive integer or blank for unlimited.' });
+  }
+
+  const existing = await getCoupon(cleanCode);
+  const coupon = await upsertCoupon({
+    code: cleanCode,
+    discountPercent: Math.round(pct),
+    active: true,
+    maxUses: parsedMax,
+    usedCount: existing ? existing.usedCount || 0 : 0,
+    note: String(note || '').trim().slice(0, 120),
+    createdAt: existing ? existing.createdAt : new Date().toISOString(),
+  });
+
+  await logAudit({
+    action: 'COUPON_SAVED',
+    actor: req.adminUser,
+    details: `${coupon.code} (${coupon.discountPercent}% off)`,
+    ipAddress: getClientIp(req),
+  });
+
+  res.status(201).json({ ok: true, coupon });
+});
+
+app.post('/api/admin/coupons/:code/toggle', requireAdmin, async (req, res) => {
+  const coupon = await getCoupon(req.params.code);
+  if (!coupon) return res.status(404).json({ error: 'Coupon not found.' });
+  const updated = await upsertCoupon({ ...coupon, active: !coupon.active });
+  res.json({ ok: true, coupon: updated });
+});
+
+app.delete('/api/admin/coupons/:code', requireAdmin, async (req, res) => {
+  await deleteCoupon(req.params.code);
+  res.json({ ok: true });
 });
 
 // Gate Entry QR Verification & Check-in

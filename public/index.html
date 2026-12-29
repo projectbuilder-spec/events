@@ -95,6 +95,15 @@
             <input class="form-input" id="guestNames" name="guestNames" type="text" maxlength="300" placeholder="Names of partner / friends" />
           </div>
 
+          <div class="form-group">
+            <label class="form-label" for="couponInput">Coupon Code (If Available)</label>
+            <div style="display:flex; gap:8px;">
+              <input class="form-input" id="couponInput" type="text" maxlength="24" placeholder="Enter coupon code" style="text-transform:uppercase;" />
+              <button type="button" id="apply-coupon-btn" class="btn-outline" style="white-space:nowrap;">Apply</button>
+            </div>
+            <div id="coupon-feedback" style="font-size:0.8rem; margin-top:6px;"></div>
+          </div>
+
           <div id="order-summary" style="margin: 18px 0;">
             <div class="summary-line">
               <span style="color: var(--text-muted);">No passes selected yet</span>
