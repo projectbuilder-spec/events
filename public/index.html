@@ -209,50 +209,31 @@
       </div>
     </section>
 
-    <!-- STEP 2: PHONEPE PAYMENT GATEWAY + PAY BY ANY UPI APP + DIRECT BANK/UPI -->
+    <!-- STEP 2: PAY TO QR, SAVE QR, COPY UPI ID & SEND SCREENSHOT TO OWNER WHATSAPP -->
     <section id="step-payment" class="card hidden" style="max-width: 640px; margin: 0 auto 24px; text-align:center;">
-      <span class="status-pill status-PAYMENT_INITIATED" style="margin-bottom:12px;">Secure Checkout Ready</span>
-      <h2 class="section-title">Pay by any UPI app / PhonePe</h2>
+      <span class="status-pill status-PAYMENT_INITIATED" style="margin-bottom:12px;">Step 2: Scan QR &amp; Upload Screenshot</span>
+      <h2 class="section-title">Pay to QR or Copy UPI ID</h2>
       <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:14px;">
         Booking ID: <strong id="pay-booking-id" style="color:var(--gold);"></strong> •
         Amount: <strong id="pay-amount-display" style="color:#86efac;">₹0</strong> •
         Window: <strong id="pay-timer" style="color:#fcd34d;">05:00</strong>
       </p>
 
-      <!-- PhonePe Payment Gateway Primary Button -->
-      <div id="phonepe-pg-box" class="hidden" style="margin-bottom:18px;">
-        <button type="button" id="phonepe-pay-btn" class="btn-gold" style="background:linear-gradient(90deg,#5f259f,#7c3aed);color:#fff;font-size:1.05rem;">
-          ⚡ Pay Instantly via PhonePe Gateway (Any UPI / QR / Cards)
-        </button>
-        <div style="font-size:0.78rem;color:var(--text-muted);margin-top:6px;">
-          Redirects to official PhonePe Checkout • Instant automated ticket generation upon verification
-        </div>
-      </div>
-
-      <div class="pay-divider">Pay by any UPI app or Scan Dynamic QR</div>
-
       <!-- Dynamic UPI QR Code -->
       <div class="qr-panel">
-        <img id="upi-qr-img" src="" alt="Dynamic UPI Payment QR" />
+        <img id="upi-qr-img" src="" alt="UPI Payment QR" />
         <div style="color:#1a070b;font-weight:800;font-size:0.85rem;margin-top:6px;">Scan with PhonePe / GPay / Paytm / BHIM</div>
         <div style="color:#57473c;font-size:0.75rem;">UPI ID: <strong id="upi-id-label">mamathadhatri@ybl</strong></div>
       </div>
-      <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:6px 0 12px;">
-        <a id="download-qr-btn" href="#" download="malgudi-upi-qr.png" class="btn-outline" style="padding:6px 14px;font-size:0.78rem;text-decoration:none;">⬇ Save QR to Scan in App</a>
-        <button type="button" id="toggle-qr-mode-btn" class="btn-outline" style="padding:6px 14px;font-size:0.78rem;">Switch to Open-Amount QR (If App Blocks Fixed Amount)</button>
-      </div>
-
-      <!-- Prominent Pay by any UPI app buttons -->
-      <div class="upi-apps-grid">
-        <a id="btn-upi-any" href="#" class="upi-app-btn" style="border-color:#22c55e;background:rgba(34,197,94,0.12);">📲 Pay by any UPI app</a>
-        <a id="btn-upi-phonepe" href="#" class="upi-app-btn">🟣 PhonePe</a>
-        <a id="btn-upi-gpay" href="#" class="upi-app-btn">🔵 Google Pay</a>
-        <a id="btn-upi-paytm" href="#" class="upi-app-btn">💠 Paytm</a>
+      <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:8px 0 14px;">
+        <a id="download-qr-btn" href="#" download="malgudi-upi-qr.png" class="btn-gold" style="width:auto;padding:8px 18px;font-size:0.84rem;text-decoration:none;">⬇ Save QR Code</a>
+        <button type="button" id="copy-upi-top-btn" class="btn-outline" style="padding:8px 18px;font-size:0.84rem;">📋 Copy UPI ID (mamathadhatri@ybl)</button>
+        <button type="button" id="toggle-qr-mode-btn" class="btn-outline" style="padding:8px 14px;font-size:0.78rem;">Switch QR Mode</button>
       </div>
 
       <!-- Direct Bank Transfer / NEFT / IMPS Details -->
       <div class="bank-box">
-        <div style="font-weight:700;color:var(--gold);margin-bottom:8px;font-size:0.86rem;">🏦 Direct UPI &amp; Bank Account Details (Canara Bank)</div>
+        <div style="font-weight:700;color:var(--gold);margin-bottom:8px;font-size:0.86rem;">🏦 UPI &amp; Canara Bank Details</div>
         <div class="bank-row">
           <span style="color:var(--text-muted);">UPI ID</span>
           <span><strong id="bank-upi">mamathadhatri@ybl</strong><button type="button" class="copy-pill" data-copy="mamathadhatri@ybl">Copy</button></span>
@@ -271,20 +252,25 @@
         </div>
       </div>
 
-      <!-- UTR / Screenshot Submission for Direct UPI / Bank Transfer -->
-      <form id="proof-form" style="text-align:left;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:16px;margin-top:16px;">
-        <div style="font-weight:700;color:#fff;margin-bottom:4px;font-size:0.95rem;">Paid via Direct UPI / Bank Transfer? Submit UTR for Ticket</div>
-        <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 12px;">Enter your 12-digit UPI UTR / Transaction Reference and upload payment screenshot to unlock your automated ticket.</p>
+      <!-- Screenshot-Only Submission (No UTR) -> Sends details + review link to Owner WhatsApp -->
+      <form id="proof-form" style="text-align:left;background:rgba(255,255,255,0.03);border:1px solid rgba(212,175,55,0.28);border-radius:14px;padding:16px;margin-top:16px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:4px;font-size:0.95rem;">📸 Upload Payment Screenshot (No UTR Needed)</div>
+        <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 12px;">Upload your payment screenshot below. All your booking details &amp; screenshot review link will be sent to the Owner's WhatsApp for manual verification &amp; ticket approval.</p>
         <div class="form-group">
-          <label class="form-label" for="utrNumber">12-Digit UPI UTR / Bank Reference *</label>
-          <input class="form-input" id="utrNumber" type="text" required minlength="10" maxlength="32" placeholder="e.g. 436123456789" />
+          <label class="form-label" for="screenshotInput">Payment Screenshot (PNG / JPG / WebP) *</label>
+          <input class="form-input" id="screenshotInput" type="file" required accept="image/png,image/jpeg,image/webp" />
         </div>
-        <div class="form-group">
-          <label class="form-label" for="screenshotInput">Payment Screenshot (PNG/JPG/WebP, Optional)</label>
-          <input class="form-input" id="screenshotInput" type="file" accept="image/png,image/jpeg,image/webp" />
-        </div>
-        <button type="submit" id="submit-proof-btn" class="btn-gold">Submit Payment Reference &amp; Unlock Ticket →</button>
+        <button type="submit" id="submit-proof-btn" class="btn-gold">Send Screenshot to Owner WhatsApp →</button>
       </form>
+
+      <div id="wa-handoff-box" class="hidden" style="margin-top:16px;padding:16px;border-radius:14px;background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.4);text-align:center;">
+        <div style="font-weight:700;color:#86efac;margin-bottom:8px;">✓ Screenshot Uploaded!</div>
+        <p style="font-size:0.84rem;color:#e5e7eb;margin:0 0 12px;">Click below to send your details to the Owner's WhatsApp, then track your ticket status.</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <a id="open-owner-wa-btn" href="#" target="_blank" class="btn-gold" style="width:auto;padding:10px 20px;text-decoration:none;background:linear-gradient(90deg,#16a34a,#22c55e);color:#fff;">📲 Send Details to Owner WhatsApp</a>
+          <a id="track-ticket-btn" href="#" class="btn-outline" style="text-decoration:none;">View Ticket Status →</a>
+        </div>
+      </div>
     </section>
 
     <footer class="card" style="text-align:center; font-size:0.84rem; color:var(--text-muted); margin-top:24px;">
