@@ -56,10 +56,13 @@
     <section id="ticket-container" class="hidden">
       <div class="no-print" style="text-align:center; margin-bottom:18px;">
         <span class="status-pill status-APPROVED" style="margin-bottom:10px;">✓ Payment Verified • Official Soft-Copy Issued</span>
-        <div style="margin-top:10px;">
-          <button type="button" onclick="window.print()" class="btn-gold" style="width:auto; padding:12px 28px;">
+        <div style="margin-top:10px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+          <button type="button" onclick="window.print()" class="btn-gold" style="width:auto; padding:12px 24px;">
             🖨️ Print / Save Soft-Copy Ticket (PDF)
           </button>
+          <a id="t-wa-btn" href="#" target="_blank" class="btn-outline" style="padding:12px 22px; border-color:#22c55e; color:#86efac;">
+            📲 Send Ticket &amp; Details on WhatsApp
+          </a>
         </div>
       </div>
 
@@ -184,6 +187,9 @@
         document.getElementById('t-utr').textContent = data.utrNumber;
         document.getElementById('t-amount').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
         document.getElementById('t-qr').src = data.ticketQrDataUrl;
+        if (data.whatsappUrl) {
+          document.getElementById('t-wa-btn').href = data.whatsappUrl;
+        }
         document.getElementById('t-guest-names').textContent = data.guestNames ? `Guests: ${data.guestNames}` : '';
         document.getElementById('t-items').innerHTML = data.items
           .map((i) => `<div style="display:flex;justify-content:space-between;font-size:0.9rem;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.08);"><span>${i.name} × ${i.qty}</span><span style="color:var(--gold);">₹${(i.unitPrice * i.qty).toLocaleString('en-IN')}</span></div>`)

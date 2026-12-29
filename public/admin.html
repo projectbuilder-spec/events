@@ -145,6 +145,62 @@
         </section>
       </div>
 
+      <!-- Direct Owner Ticket Issuance (No Payment Gateway) -->
+      <section class="card" style="margin-bottom: 24px;">
+        <h3 class="section-title" style="font-size:1.15rem;">🎟️ Direct Owner Ticket Issuance (No Payment Gateway)</h3>
+        <p class="section-sub" style="margin-bottom:14px;">Book as many tickets as you want directly for VIPs, walk-ins, or cash/offline buyers. Generates a randomized Ticket ID, unlocks the soft-copy immediately, and prepares WhatsApp delivery.</p>
+        <form id="direct-issue-form" style="display:grid; gap:14px;">
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
+            <div>
+              <label class="form-label" for="di-name">Buyer Full Name *</label>
+              <input class="form-input" id="di-name" type="text" required minlength="2" maxlength="80" placeholder="e.g. Kiran Kumar" />
+            </div>
+            <div>
+              <label class="form-label" for="di-phone">Buyer WhatsApp Mobile (10-digit) *</label>
+              <input class="form-input" id="di-phone" type="tel" required pattern="[6-9][0-9]{9}" maxlength="10" placeholder="9876543210" />
+            </div>
+            <div>
+              <label class="form-label" for="di-email">Buyer Email (Optional)</label>
+              <input class="form-input" id="di-email" type="email" placeholder="buyer@example.com" />
+            </div>
+            <div>
+              <label class="form-label" for="di-guests">Co-Guest Names (Optional)</label>
+              <input class="form-input" id="di-guests" type="text" placeholder="Partner / Squad names" />
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px;">
+            <div>
+              <label class="form-label" for="di-stag">Stag Entry (₹1,499)</label>
+              <input class="form-input di-qty" id="di-stag" data-tier="stag" type="number" min="0" max="500" value="0" />
+            </div>
+            <div>
+              <label class="form-label" for="di-couple">Couple Pass (₹2,499)</label>
+              <input class="form-input di-qty" id="di-couple" data-tier="couple" type="number" min="0" max="500" value="0" />
+            </div>
+            <div>
+              <label class="form-label" for="di-vip">VIP Couple (₹3,499)</label>
+              <input class="form-input di-qty" id="di-vip" data-tier="vip_couple" type="number" min="0" max="500" value="0" />
+            </div>
+            <div>
+              <label class="form-label" for="di-kids">Kids Entry (₹599)</label>
+              <input class="form-input di-qty" id="di-kids" data-tier="kids" type="number" min="0" max="500" value="0" />
+            </div>
+            <div>
+              <label class="form-label" for="di-group5">Group of 5 (₹6,499)</label>
+              <input class="form-input di-qty" id="di-group5" data-tier="group5" type="number" min="0" max="500" value="0" />
+            </div>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px;">
+            <button type="submit" id="di-submit-btn" class="btn-gold" style="width:auto; padding:11px 24px;">
+              Issue Direct Soft-Copy Ticket →
+            </button>
+            <div id="di-result" style="font-size:0.9rem;"></div>
+          </div>
+        </form>
+      </section>
+
       <!-- Bookings Verification Table -->
       <section class="card">
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
@@ -239,7 +295,10 @@
                      <button type="button" class="btn-outline reject-btn" data-id="${b.id}" style="padding:6px 10px;font-size:0.78rem;border-color:#ef4444;color:#fca5a5;">Reject</button>
                    </div>`
                 : b.status === 'APPROVED'
-                ? `<a href="/ticket.html?id=${encodeURIComponent(b.id)}&phone=${encodeURIComponent(b.booker_phone)}" target="_blank" class="btn-outline" style="padding:5px 10px;font-size:0.75rem;">Open E-Ticket</a>`
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                     <a href="${b.ticketUrl}" target="_blank" class="btn-outline" style="padding:5px 10px;font-size:0.75rem;">Open E-Ticket</a>
+                     ${b.whatsappUrl ? `<a href="${b.whatsappUrl}" target="_blank" class="btn-gold" style="width:auto;padding:5px 10px;font-size:0.75rem;text-decoration:none;">📲 WhatsApp</a>` : ''}
+                   </div>`
                 : `<span style="font-size:0.75rem;color:var(--text-muted);">${b.rejection_reason || '—'}</span>`;
 
             return `
@@ -270,7 +329,48 @@
             const res = await fetch(`/api/admin/bookings/${encodeURIComponent(btn.dataset.id)}/approve`, { method: 'POST' });
             const out = await res.json();
             if (!res.ok) alert(out.error || 'Approval failed');
-            loadDashboard();
+            document.getElementById('direct-issue-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const resEl = document.getElementById('di-result');
+        const btn = document.getElementById('di-submit-btn');
+        const items = [];
+        document.querySelectorAll('.di-qty').forEach((inp) => {
+          const qty = Number(inp.value || 0);
+          if (qty > 0) items.push({ tierId: inp.dataset.tier, qty });
+        });
+        if (items.length === 0) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = 'Please set quantity > 0 for at least one pass tier.';
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/bookings/direct-issue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookerName: document.getElementById('di-name').value.trim(),
+              bookerPhone: document.getElementById('di-phone').value.trim(),
+              bookerEmail: document.getElementById('di-email').value.trim(),
+              guestNames: document.getElementById('di-guests').value.trim(),
+              items,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Direct issue failed');
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Issued <strong>${data.bookingId}</strong> (${data.totalGuests} guests) • <a href="${data.ticketUrl}" target="_blank" style="color:var(--gold);font-weight:700;">Open Soft-Copy</a> • <a href="${data.whatsappUrl}" target="_blank" style="color:#4ade80;font-weight:700;">📲 Send on WhatsApp</a>`;
+          e.target.reset();
+          loadDashboard();
+        } catch (err) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      loadDashboard();
           });
         });
 
@@ -285,7 +385,48 @@
             });
             const out = await res.json();
             if (!res.ok) alert(out.error || 'Rejection failed');
-            loadDashboard();
+            document.getElementById('direct-issue-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const resEl = document.getElementById('di-result');
+        const btn = document.getElementById('di-submit-btn');
+        const items = [];
+        document.querySelectorAll('.di-qty').forEach((inp) => {
+          const qty = Number(inp.value || 0);
+          if (qty > 0) items.push({ tierId: inp.dataset.tier, qty });
+        });
+        if (items.length === 0) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = 'Please set quantity > 0 for at least one pass tier.';
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/bookings/direct-issue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookerName: document.getElementById('di-name').value.trim(),
+              bookerPhone: document.getElementById('di-phone').value.trim(),
+              bookerEmail: document.getElementById('di-email').value.trim(),
+              guestNames: document.getElementById('di-guests').value.trim(),
+              items,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Direct issue failed');
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Issued <strong>${data.bookingId}</strong> (${data.totalGuests} guests) • <a href="${data.ticketUrl}" target="_blank" style="color:var(--gold);font-weight:700;">Open Soft-Copy</a> • <a href="${data.whatsappUrl}" target="_blank" style="color:#4ade80;font-weight:700;">📲 Send on WhatsApp</a>`;
+          e.target.reset();
+          loadDashboard();
+        } catch (err) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      loadDashboard();
           });
         });
       }
@@ -312,12 +453,94 @@
           errEl.classList.remove('hidden');
           return;
         }
-        loadDashboard();
+        document.getElementById('direct-issue-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const resEl = document.getElementById('di-result');
+        const btn = document.getElementById('di-submit-btn');
+        const items = [];
+        document.querySelectorAll('.di-qty').forEach((inp) => {
+          const qty = Number(inp.value || 0);
+          if (qty > 0) items.push({ tierId: inp.dataset.tier, qty });
+        });
+        if (items.length === 0) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = 'Please set quantity > 0 for at least one pass tier.';
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/bookings/direct-issue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookerName: document.getElementById('di-name').value.trim(),
+              bookerPhone: document.getElementById('di-phone').value.trim(),
+              bookerEmail: document.getElementById('di-email').value.trim(),
+              guestNames: document.getElementById('di-guests').value.trim(),
+              items,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Direct issue failed');
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Issued <strong>${data.bookingId}</strong> (${data.totalGuests} guests) • <a href="${data.ticketUrl}" target="_blank" style="color:var(--gold);font-weight:700;">Open Soft-Copy</a> • <a href="${data.whatsappUrl}" target="_blank" style="color:#4ade80;font-weight:700;">📲 Send on WhatsApp</a>`;
+          e.target.reset();
+          loadDashboard();
+        } catch (err) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      loadDashboard();
       });
 
       logoutBtn.addEventListener('click', async () => {
         await fetch('/api/admin/logout', { method: 'POST' });
-        loadDashboard();
+        document.getElementById('direct-issue-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const resEl = document.getElementById('di-result');
+        const btn = document.getElementById('di-submit-btn');
+        const items = [];
+        document.querySelectorAll('.di-qty').forEach((inp) => {
+          const qty = Number(inp.value || 0);
+          if (qty > 0) items.push({ tierId: inp.dataset.tier, qty });
+        });
+        if (items.length === 0) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = 'Please set quantity > 0 for at least one pass tier.';
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/bookings/direct-issue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookerName: document.getElementById('di-name').value.trim(),
+              bookerPhone: document.getElementById('di-phone').value.trim(),
+              bookerEmail: document.getElementById('di-email').value.trim(),
+              guestNames: document.getElementById('di-guests').value.trim(),
+              items,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Direct issue failed');
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Issued <strong>${data.bookingId}</strong> (${data.totalGuests} guests) • <a href="${data.ticketUrl}" target="_blank" style="color:var(--gold);font-weight:700;">Open Soft-Copy</a> • <a href="${data.whatsappUrl}" target="_blank" style="color:#4ade80;font-weight:700;">📲 Send on WhatsApp</a>`;
+          e.target.reset();
+          loadDashboard();
+        } catch (err) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      loadDashboard();
       });
 
       document.querySelectorAll('.filter-btn').forEach((btn) => {
@@ -325,7 +548,48 @@
           document.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
           currentFilter = btn.dataset.status;
+          document.getElementById('direct-issue-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const resEl = document.getElementById('di-result');
+        const btn = document.getElementById('di-submit-btn');
+        const items = [];
+        document.querySelectorAll('.di-qty').forEach((inp) => {
+          const qty = Number(inp.value || 0);
+          if (qty > 0) items.push({ tierId: inp.dataset.tier, qty });
+        });
+        if (items.length === 0) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = 'Please set quantity > 0 for at least one pass tier.';
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/bookings/direct-issue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookerName: document.getElementById('di-name').value.trim(),
+              bookerPhone: document.getElementById('di-phone').value.trim(),
+              bookerEmail: document.getElementById('di-email').value.trim(),
+              guestNames: document.getElementById('di-guests').value.trim(),
+              items,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Direct issue failed');
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Issued <strong>${data.bookingId}</strong> (${data.totalGuests} guests) • <a href="${data.ticketUrl}" target="_blank" style="color:var(--gold);font-weight:700;">Open Soft-Copy</a> • <a href="${data.whatsappUrl}" target="_blank" style="color:#4ade80;font-weight:700;">📲 Send on WhatsApp</a>`;
+          e.target.reset();
           loadDashboard();
+        } catch (err) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      loadDashboard();
         });
       });
 
@@ -370,6 +634,47 @@
         } else {
           outEl.style.color = '#fca5a5';
           outEl.textContent = `✗ ${data.error || 'Invalid ticket'}`;
+        }
+      });
+
+      document.getElementById('direct-issue-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const resEl = document.getElementById('di-result');
+        const btn = document.getElementById('di-submit-btn');
+        const items = [];
+        document.querySelectorAll('.di-qty').forEach((inp) => {
+          const qty = Number(inp.value || 0);
+          if (qty > 0) items.push({ tierId: inp.dataset.tier, qty });
+        });
+        if (items.length === 0) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = 'Please set quantity > 0 for at least one pass tier.';
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/bookings/direct-issue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookerName: document.getElementById('di-name').value.trim(),
+              bookerPhone: document.getElementById('di-phone').value.trim(),
+              bookerEmail: document.getElementById('di-email').value.trim(),
+              guestNames: document.getElementById('di-guests').value.trim(),
+              items,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Direct issue failed');
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Issued <strong>${data.bookingId}</strong> (${data.totalGuests} guests) • <a href="${data.ticketUrl}" target="_blank" style="color:var(--gold);font-weight:700;">Open Soft-Copy</a> • <a href="${data.whatsappUrl}" target="_blank" style="color:#4ade80;font-weight:700;">📲 Send on WhatsApp</a>`;
+          e.target.reset();
+          loadDashboard();
+        } catch (err) {
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = err.message;
+        } finally {
+          btn.disabled = false;
         }
       });
 

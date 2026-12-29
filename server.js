@@ -135,13 +135,81 @@ function getClientIp(req) {
 }
 
 function generateBookingId() {
+  // High-entropy randomized ticket ID (non-sequential, ~50 bits of randomness)
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  const bytes = crypto.randomBytes(6);
-  for (let i = 0; i < 6; i++) {
-    suffix += chars[bytes[i] % chars.length];
+  let part1 = '';
+  let part2 = '';
+  for (let i = 0; i < 5; i++) {
+    part1 += chars[crypto.randomInt(0, chars.length)];
+    part2 += chars[crypto.randomInt(0, chars.length)];
   }
-  return `ME27-${suffix}`;
+  return `ME27-${part1}-${part2}`;
+}
+
+function buildWhatsAppTicketMessage(booking, ticketUrl) {
+  const items = JSON.parse(booking.items_json);
+  const passLines = items.map((i) => `• ${i.name} × ${i.qty}`).join('\n');
+  const payLine =
+    booking.payment_mode === 'OWNER_DIRECT'
+      ? 'Direct Owner Issue (Verified)'
+      : `UPI Verified (UTR: ${booking.utr_number || 'N/A'}) • ₹${Number(booking.total_amount).toLocaleString('en-IN')}`;
+
+  const lines = [
+    '✨ *MALGUDI EVENTS — NEW YEAR CELEBRATION 2027* ✨',
+    '📍 *Venue:* Hidden Leaf, Shivamogga, Karnataka',
+    '🗓️ *Date & Time:* Dec 31 • 7:00 PM Onwards',
+    '',
+    `🎟️ *Ticket ID:* ${booking.id}`,
+    `👤 *Buyer:* ${booking.booker_name}`,
+    `📱 *Mobile:* +91 ${booking.booker_phone}`,
+    booking.guest_names ? `👥 *Co-Guests:* ${booking.guest_names}` : null,
+    `🧑‍🤝‍🧑 *Total Admits:* ${booking.total_guests} Guest(s)`,
+    '',
+    '*Passes:*',
+    passLines,
+    '',
+    `💳 *Status:* ${payLine}`,
+    '',
+    '🔗 *Download Soft-Copy Ticket & Gate QR:*',
+    ticketUrl,
+    '',
+    '📞 Helpline: 77958 03100 / 82771 65771',
+  ].filter(Boolean);
+
+  return lines.join('\n');
+}
+
+function buildWhatsAppUrl(phone, message) {
+  const clean = String(phone || '').replace(/\D/g, '');
+  const fullPhone = clean.length === 10 ? `91${clean}` : clean;
+  return `https://wa.me/${fullPhone}?text=${encodeURIComponent(message)}`;
+}
+
+async function sendWhatsAppCloudIfConfigured(phone, message) {
+  const token = process.env.WHATSAPP_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneNumberId) {
+    return { sent: false, mode: 'wa_me_link' };
+  }
+  const clean = String(phone || '').replace(/\D/g, '');
+  const to = clean.length === 10 ? `91${clean}` : clean;
+  const res = await fetch(`https://graph.facebook.com/v20.0/${phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to,
+      type: 'text',
+      text: { body: message },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`WhatsApp API ${res.status}: ${await res.text()}`);
+  }
+  return { sent: true, mode: 'cloud_api' };
 }
 
 function buildUpiUri(upiId, ownerName, amount, bookingId) {
@@ -445,6 +513,13 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
         color: { dark: '#1a0a0e', light: '#ffffff' },
       });
       response.ticketSignature = booking.ticket_signature;
+      response.paymentMode = booking.payment_mode || 'UPI';
+
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
+      const waMsg = buildWhatsAppTicketMessage(booking, ticketUrl);
+      response.ticketUrl = ticketUrl;
+      response.whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waMsg);
     }
 
     res.json(response);
@@ -509,13 +584,23 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
       ownerName: await getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events'),
       smtpConfigured: isSmtpConfigured(),
     },
-    bookings: rows.map((r) => ({
-      ...r,
-      screenshot_base64: undefined, // keep dashboard payload light
-      hasScreenshot: Boolean(r.screenshot_base64),
-      items: JSON.parse(r.items_json),
-      checkedIn: Boolean(r.checked_in),
-    })),
+    bookings: rows.map((r) => {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(r.id)}&phone=${encodeURIComponent(r.booker_phone)}`;
+      const whatsappUrl =
+        r.status === 'APPROVED'
+          ? buildWhatsAppUrl(r.booker_phone, buildWhatsAppTicketMessage(r, ticketUrl))
+          : null;
+      return {
+        ...r,
+        screenshot_base64: undefined, // keep dashboard payload light
+        hasScreenshot: Boolean(r.screenshot_base64),
+        items: JSON.parse(r.items_json),
+        checkedIn: Boolean(r.checked_in),
+        ticketUrl,
+        whatsappUrl,
+      };
+    }),
   });
 });
 
@@ -530,6 +615,122 @@ app.get('/api/admin/bookings/:bookingId/screenshot', requireAdmin, async (req, r
   res.setHeader('Content-Type', booking.screenshot_mime || 'image/png');
   res.setHeader('Cache-Control', 'no-store');
   res.send(buf);
+});
+
+// Owner Direct Ticket Issuance (No payment gateway, unlimited quantity, instant soft-copy + WhatsApp)
+app.post('/api/admin/bookings/direct-issue', requireAdmin, async (req, res) => {
+  try {
+    const { bookerName, bookerPhone, bookerEmail, guestNames, items } = req.body || {};
+
+    const cleanName = String(bookerName || '').trim();
+    const cleanPhone = String(bookerPhone || '').replace(/\D/g, '');
+    const cleanEmail = String(bookerEmail || '').trim().toLowerCase() || `${cleanPhone}@malgudievents.in`;
+    const cleanGuests = String(guestNames || '').trim().slice(0, 500);
+
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      return res.status(400).json({ error: 'Please enter a valid buyer name (2-80 characters).' });
+    }
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      return res.status(400).json({ error: 'Please enter a valid 10-digit Indian mobile number.' });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Please select at least one ticket tier and quantity.' });
+    }
+
+    let totalAmount = 0;
+    let totalGuests = 0;
+    const normalizedItems = [];
+
+    for (const rawItem of items) {
+      const tier = TICKET_TIERS[rawItem?.tierId];
+      const qty = Number(rawItem?.qty);
+      if (!tier || !Number.isInteger(qty) || qty < 1 || qty > 500) {
+        return res.status(400).json({ error: 'Invalid ticket tier or quantity (1-500 per tier).' });
+      }
+      totalAmount += tier.price * qty;
+      totalGuests += tier.guestsPerUnit * qty;
+      normalizedItems.push({
+        tierId: tier.id,
+        name: tier.name,
+        unitPrice: tier.price,
+        qty,
+        guestsPerUnit: tier.guestsPerUnit,
+      });
+    }
+
+    const bookingId = generateBookingId();
+    const now = new Date().toISOString();
+    const ticketSignature = signTicket(bookingId, cleanPhone, totalAmount);
+
+    const booking = await createBooking({
+      id: bookingId,
+      booker_name: cleanName,
+      booker_email: cleanEmail,
+      booker_phone: cleanPhone,
+      guest_names: cleanGuests,
+      items_json: JSON.stringify(normalizedItems),
+      total_guests: totalGuests,
+      total_amount: totalAmount,
+      status: 'APPROVED',
+      payment_mode: 'OWNER_DIRECT',
+      utr_number: `OWNER-DIRECT-${bookingId}`,
+      screenshot_base64: null,
+      screenshot_mime: null,
+      payment_submitted_at: now,
+      verified_at: now,
+      verified_by: req.adminUser,
+      rejection_reason: null,
+      ticket_signature: ticketSignature,
+      checked_in: 0,
+      checked_in_at: null,
+      expires_at: now,
+      created_at: now,
+    });
+
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(cleanPhone)}`;
+    const whatsappMessage = buildWhatsAppTicketMessage(booking, ticketUrl);
+    const whatsappUrl = buildWhatsAppUrl(cleanPhone, whatsappMessage);
+
+    let emailResult = { sent: false };
+    if (bookerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      try {
+        emailResult = await sendTicketEmail(booking, ticketUrl);
+      } catch (mailErr) {
+        console.error('Direct issue email warning:', mailErr.message);
+      }
+    }
+
+    let whatsappCloudResult = { sent: false, mode: 'wa_me_link' };
+    try {
+      whatsappCloudResult = await sendWhatsAppCloudIfConfigured(cleanPhone, whatsappMessage);
+    } catch (waErr) {
+      console.error('WhatsApp Cloud API warning:', waErr.message);
+    }
+
+    await logAudit({
+      bookingId,
+      action: 'OWNER_DIRECT_TICKET_ISSUED',
+      actor: req.adminUser,
+      details: `${totalGuests} guest(s), ₹${totalAmount}, Buyer: ${cleanPhone}`,
+      ipAddress: getClientIp(req),
+    });
+
+    res.status(201).json({
+      ok: true,
+      bookingId,
+      status: 'APPROVED',
+      totalAmount,
+      totalGuests,
+      ticketUrl,
+      whatsappUrl,
+      whatsappCloudResult,
+      emailResult,
+    });
+  } catch (err) {
+    console.error('Error in direct-issue:', err);
+    res.status(500).json({ error: 'Could not issue direct ticket.' });
+  }
 });
 
 // Owner approves payment -> generates signed ticket & sends soft-copy email
@@ -568,11 +769,20 @@ app.post('/api/admin/bookings/:bookingId/approve', requireAdmin, async (req, res
       emailResult = { sent: false, reason: mailErr.message };
     }
 
+    const whatsappMessage = buildWhatsAppTicketMessage(updatedBooking, ticketUrl);
+    const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, whatsappMessage);
+    let whatsappCloudResult = { sent: false, mode: 'wa_me_link' };
+    try {
+      whatsappCloudResult = await sendWhatsAppCloudIfConfigured(booking.booker_phone, whatsappMessage);
+    } catch (waErr) {
+      console.error('WhatsApp Cloud API warning:', waErr.message);
+    }
+
     await logAudit({
       bookingId,
       action: 'PAYMENT_APPROVED_TICKET_ISSUED',
       actor: req.adminUser,
-      details: `Email sent: ${emailResult.sent}`,
+      details: `Email sent: ${emailResult.sent}, WA: ${whatsappCloudResult.mode}`,
       ipAddress: getClientIp(req),
     });
 
@@ -581,6 +791,8 @@ app.post('/api/admin/bookings/:bookingId/approve', requireAdmin, async (req, res
       bookingId,
       status: 'APPROVED',
       emailResult,
+      whatsappCloudResult,
+      whatsappUrl,
       ticketUrl,
     });
   } catch (err) {
