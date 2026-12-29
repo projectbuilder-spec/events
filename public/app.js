@@ -231,32 +231,42 @@
         bookerPhone: payload.bookerPhone,
       };
 
+      const selectedApp =
+        document.querySelector('input[name="preferredUpiApp"]:checked')?.value || 'phonepe';
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+      const appUriMap = {
+        phonepe: isAndroid ? data.upi.phonepeAndroidIntent : data.upi.phonepeUri,
+        gpay: isAndroid ? data.upi.gpayAndroidIntent : data.upi.gpayUri,
+        paytm: isAndroid ? data.upi.paytmAndroidIntent : data.upi.paytmUri,
+      };
+      const directAppUri = appUriMap[selectedApp] || data.upi.phonepeUri;
+
       document.getElementById('pay-booking-id').textContent = data.bookingId;
       document.getElementById('pay-amount-display').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
       document.getElementById('pay-qr-img').src = data.upi.qrDataUrl;
       document.getElementById('pay-owner-name').textContent = data.upi.ownerName;
       document.getElementById('pay-upi-id').textContent = data.upi.upiId;
-      document.getElementById('upi-deep-link').href = data.upi.upiUri;
-      document.getElementById('upi-gpay-link').href = data.upi.gpayUri;
-      document.getElementById('upi-phonepe-link').href = data.upi.phonepeUri;
-      document.getElementById('upi-paytm-link').href = data.upi.paytmUri;
+      document.getElementById('upi-deep-link').href = directAppUri;
+      document.getElementById('upi-gpay-link').href = appUriMap.gpay;
+      document.getElementById('upi-phonepe-link').href = appUriMap.phonepe;
+      document.getElementById('upi-paytm-link').href = appUriMap.paytm;
 
       document.getElementById('step-select').classList.add('hidden');
       document.getElementById('step-payment').classList.remove('hidden');
       startPaymentTimer(new Date(data.expiresAt).getTime());
 
-      // Auto-open UPI payment app on mobile devices with amount pre-filled
-      if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-        document.getElementById('auto-open-hint').textContent =
-          'Opening your UPI app with ₹' + data.totalAmount.toLocaleString('en-IN') + ' pre-filled...';
-        setTimeout(() => {
-          window.location.href = data.upi.upiUri;
-        }, 600);
+      // Immediately open the selected UPI app (zero delay) with exact amount pre-filled
+      document.getElementById('auto-open-hint').textContent =
+        `Opening ${selectedApp.toUpperCase()} directly with ₹${data.totalAmount.toLocaleString('en-IN')} pre-filled...`;
+      if (isMobile) {
+        window.location.assign(directAppUri);
       }
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
-      btn.textContent = 'Initialize Secure UPI Payment →';
+      btn.textContent = 'Pay Now (Auto-Open Selected UPI App) →';
     }
   });
 

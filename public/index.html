@@ -115,8 +115,23 @@
             </div>
           </div>
 
+          <div class="form-group">
+            <label class="form-label">Select UPI App (Opens Directly)</label>
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;" id="upi-app-selector">
+              <label style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 8px;border-radius:10px;border:2px solid var(--gold);background:rgba(95,37,159,0.25);cursor:pointer;font-weight:700;font-size:0.85rem;">
+                <input type="radio" name="preferredUpiApp" value="phonepe" checked style="accent-color:#f5c542;" /> PhonePe
+              </label>
+              <label style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 8px;border-radius:10px;border:1px solid rgba(212,175,55,0.3);background:rgba(26,115,232,0.18);cursor:pointer;font-weight:700;font-size:0.85rem;">
+                <input type="radio" name="preferredUpiApp" value="gpay" style="accent-color:#f5c542;" /> GPay
+              </label>
+              <label style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 8px;border-radius:10px;border:1px solid rgba(212,175,55,0.3);background:rgba(0,186,242,0.18);cursor:pointer;font-weight:700;font-size:0.85rem;">
+                <input type="radio" name="preferredUpiApp" value="paytm" style="accent-color:#f5c542;" /> Paytm
+              </label>
+            </div>
+          </div>
+
           <button type="submit" id="init-pay-btn" class="btn-gold" disabled>
-            Initialize Secure UPI Payment →
+            Pay Now (Auto-Open Selected UPI App) →
           </button>
 
           <div class="security-badge">

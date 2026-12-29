@@ -257,11 +257,23 @@ function buildUpiUri(upiId, ownerName, amount, bookingId, scheme = 'upi://pay') 
 }
 
 function buildAllUpiLinks(upiId, ownerName, amount, bookingId) {
+  const query = new URLSearchParams({
+    pa: upiId,
+    pn: ownerName,
+    am: Number(amount).toFixed(2),
+    cu: 'INR',
+    tr: bookingId,
+    tn: `MalgudiNY2027 ${bookingId}`,
+  }).toString();
+
   return {
-    upiUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'upi://pay'),
-    gpayUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'tez://upi/pay'),
-    phonepeUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'phonepe://pay'),
-    paytmUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'paytmmp://pay'),
+    upiUri: `upi://pay?${query}`,
+    gpayUri: `tez://upi/pay?${query}`,
+    gpayAndroidIntent: `intent://upi/pay?${query}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`,
+    phonepeUri: `phonepe://pay?${query}`,
+    phonepeAndroidIntent: `intent://pay?${query}#Intent;scheme=upi;package=com.phonepe.app;end`,
+    paytmUri: `paytmmp://pay?${query}`,
+    paytmAndroidIntent: `intent://pay?${query}#Intent;scheme=upi;package=net.one97.paytm;end`,
   };
 }
 
