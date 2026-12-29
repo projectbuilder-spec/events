@@ -116,7 +116,7 @@
           </div>
 
           <button type="submit" id="init-pay-btn" class="btn-gold" disabled>
-            Proceed to UPI Payment →
+            Pay &amp; Get Instant E-Ticket →
           </button>
 
           <div class="security-badge">
@@ -208,6 +208,70 @@
         <a id="track-ticket-link" href="/ticket.html" class="btn-outline">
           Track / Download E-Ticket →
         </a>
+        <button type="button" onclick="window.location.reload()" class="btn-outline">Book Another Pass</button>
+      </div>
+    </section>
+
+    <!-- STEP 4: INSTANT VERIFIED E-TICKET (SHOWN IMMEDIATELY AFTER RAZORPAY PAYMENT) -->
+    <section id="step-ticket-issued" class="hidden">
+      <div class="alert alert-success" style="text-align:center; margin-bottom:18px;">
+        <strong>🎉 Payment Successful!</strong> Your New Year 2027 E-Ticket is unlocked below and opening in WhatsApp!
+      </div>
+
+      <article class="vip-ticket">
+        <div class="vip-ticket-header">
+          <div style="font-size:0.78rem; letter-spacing:2.5px; text-transform:uppercase; color:#fff3cd; font-weight:700;">
+            Malgudi Events Presents
+          </div>
+          <h1 style="font-family:'Cinzel',serif; font-size:2rem; color:#ffffff; margin:4px 0;">
+            ✨ NEW YEAR CELEBRATION 2027 ✨
+          </h1>
+          <div style="font-size:0.92rem; color:#ffe699;">
+            Hidden Leaf, Shivamogga, Karnataka • December 31 • 7:00 PM Onwards
+          </div>
+        </div>
+
+        <div class="vip-ticket-body">
+          <div>
+            <div style="margin-bottom:14px;">
+              <div style="font-size:0.72rem; text-transform:uppercase; letter-spacing:1.5px; color:var(--gold);">Pass Holder</div>
+              <div id="it-name" style="font-size:1.35rem; font-weight:800; color:#ffffff;"></div>
+              <div id="it-phone" style="font-size:0.85rem; color:var(--text-muted);"></div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px;">
+              <div style="background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:10px; border:1px solid rgba(212,175,55,0.25);">
+                <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase;">Booking ID</div>
+                <div id="it-id" style="font-weight:800; color:var(--gold); font-size:1rem;"></div>
+              </div>
+              <div style="background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:10px; border:1px solid rgba(212,175,55,0.25);">
+                <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase;">Admits</div>
+                <div id="it-guests" style="font-weight:800; color:#ffffff; font-size:1rem;"></div>
+              </div>
+            </div>
+
+            <div id="it-items" style="margin-bottom:14px;"></div>
+
+            <div style="font-size:0.82rem; color:var(--text-muted); border-top:1px dashed rgba(212,175,55,0.3); padding-top:10px;">
+              <div>Payment ID: <strong id="it-payid" style="color:var(--gold);"></strong></div>
+              <div>Total Paid: <strong id="it-amount" style="color:#86efac;"></strong></div>
+            </div>
+          </div>
+
+          <div class="vip-qr-box">
+            <img id="it-qr" src="" alt="Verified Gate Entry QR" />
+            <div style="font-weight:800; font-size:0.85rem; letter-spacing:1px;">GATE ENTRY QR</div>
+            <div style="font-size:0.72rem; color:#57473c; margin-top:2px;">Verified Official E-Ticket</div>
+          </div>
+        </div>
+      </article>
+
+      <div class="no-print" style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:20px;">
+        <a id="it-wa-btn" href="#" target="_blank" class="btn-gold" style="width:auto; padding:12px 26px; text-decoration:none; background:linear-gradient(90deg,#16a34a,#22c55e); color:#fff;">
+          📲 Receive Ticket on WhatsApp
+        </a>
+        <button type="button" onclick="window.print()" class="btn-outline">🖨️ Print / Save PDF</button>
+        <a id="it-full-link" href="/ticket.html" class="btn-outline">Open Full Ticket Page →</a>
         <button type="button" onclick="window.location.reload()" class="btn-outline">Book Another Pass</button>
       </div>
     </section>
