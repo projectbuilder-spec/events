@@ -1,6 +1,5 @@
 const nodemailer = require('nodemailer');
 const QRCode = require('qrcode');
-const { generateTicketPdfBuffer } = require('./pdf');
 
 function isSmtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
@@ -30,7 +29,13 @@ async function sendTicketEmail(booking, ticketUrl) {
     margin: 2,
     color: { dark: '#1a0a0e', light: '#ffffff' },
   });
-  const pdfBuffer = await generateTicketPdfBuffer(booking);
+  let pdfBuffer = null;
+  try {
+    const { generateTicketPdfBuffer } = require('./pdf');
+    pdfBuffer = await generateTicketPdfBuffer(booking);
+  } catch (pdfErr) {
+    console.warn('PDF attachment skipped:', pdfErr.message);
+  }
 
   const items = JSON.parse(booking.items_json);
   const itemsHtml = items
@@ -94,11 +99,15 @@ async function sendTicketEmail(booking, ticketUrl) {
         content: qrBuffer,
         cid: 'ticketqr',
       },
-      {
-        filename: `${booking.id}-ticket.pdf`,
-        content: pdfBuffer,
-        contentType: 'application/pdf',
-      },
+      ...(pdfBuffer
+        ? [
+            {
+              filename: `${booking.id}-ticket.pdf`,
+              content: pdfBuffer,
+              contentType: 'application/pdf',
+            },
+          ]
+        : []),
     ],
   });
 

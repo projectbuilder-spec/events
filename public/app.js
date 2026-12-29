@@ -74,11 +74,25 @@
     globalAlert.classList.add('hidden');
   }
 
+  const DEFAULT_TIERS = [
+    { id: 'stag', name: 'Stag Entry', subtitle: 'Single Person Entry • Food & DJ Access', price: 1499, guestsPerUnit: 1, badge: 'POPULAR' },
+    { id: 'couple', name: 'Couple Pass', subtitle: 'Entry For Two • Games, Live Show & Dinner', price: 2499, guestsPerUnit: 2, badge: 'BEST VALUE' },
+    { id: 'vip_couple', name: 'VIP Couple Pass', subtitle: 'Priority Zone For Two • Premium Hospitality', price: 3499, guestsPerUnit: 2, badge: 'VIP' },
+    { id: 'kids', name: 'Kids Entry', subtitle: 'Children Entry • Games & Entertainment', price: 599, guestsPerUnit: 1, badge: 'KIDS' },
+    { id: 'group5', name: 'Group of 5 Pass', subtitle: 'Squad Entry For Five • Celebration Bundle', price: 6499, guestsPerUnit: 5, badge: 'SQUAD' },
+  ];
+
   async function loadTiers() {
-    const res = await fetch('/api/event-info');
-    const data = await res.json();
-    tiers = data.tiers || [];
-    razorpayKeyId = data.razorpayKeyId || '';
+    try {
+      const res = await fetch('/api/event-info');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      tiers = data.tiers && data.tiers.length ? data.tiers : DEFAULT_TIERS;
+      razorpayKeyId = data.razorpayKeyId || '';
+    } catch (err) {
+      console.warn('Using fallback tiers:', err);
+      tiers = DEFAULT_TIERS;
+    }
     for (const t of tiers) quantities[t.id] = 0;
     renderTiers();
     renderSummary();

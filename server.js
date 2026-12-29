@@ -35,7 +35,6 @@ const {
   parseCookies,
 } = require('./security');
 const { isSmtpConfigured, sendTicketEmail } = require('./mailer');
-const { generateTicketPdfBuffer } = require('./pdf');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -641,6 +640,7 @@ app.get('/api/bookings/:bookingId/pdf', async (req, res) => {
       return res.status(403).json({ error: 'Ticket is not confirmed yet.' });
     }
 
+    const { generateTicketPdfBuffer } = require('./pdf');
     const pdfBuffer = await generateTicketPdfBuffer(booking);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${booking.id}-Malgudi-NY2027.pdf"`);
