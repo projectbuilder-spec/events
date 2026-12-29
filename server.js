@@ -517,6 +517,7 @@ app.post('/api/create-order', bookingInitLimiter, async (req, res) => {
       amount: amountPaise,
       currency: String(currency || 'INR').toUpperCase(),
       receipt: String(receipt || cleanBookingId || `rcpt_${Date.now()}`).slice(0, 40),
+      payment_capture: 1,
       notes: cleanBookingId ? { bookingId: cleanBookingId } : undefined,
     });
 
@@ -561,6 +562,27 @@ app.post('/api/verify-payment', async (req, res) => {
 
     if (!safeEqual(String(razorpay_signature), expectedSignature)) {
       return res.status(400).json({ verified: false, error: 'Invalid payment signature. Payment not verified.' });
+    }
+
+    // Confirm payment capture with Razorpay API before confirming booking
+    const isLiveMode = String(process.env.RAZORPAY_KEY_ID || '').startsWith('rzp_live_');
+    const isSyntheticTestId = !isLiveMode && String(razorpay_payment_id).startsWith('pay_test_');
+    if (!isSyntheticTestId) {
+      const razorpay = getRazorpayClient();
+      if (razorpay) {
+        const payment = await razorpay.payments.fetch(razorpay_payment_id);
+        if (!payment || payment.order_id !== razorpay_order_id) {
+          return res.status(400).json({ verified: false, error: 'Payment does not match the Razorpay order.' });
+        }
+        if (payment.status === 'authorized') {
+          await razorpay.payments.capture(razorpay_payment_id, payment.amount, payment.currency);
+        } else if (payment.status !== 'captured') {
+          return res.status(402).json({
+            verified: false,
+            error: `Payment is not captured yet (status: ${payment.status}). Booking not confirmed.`,
+          });
+        }
+      }
     }
 
     const result = {
