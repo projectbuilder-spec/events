@@ -1062,7 +1062,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
   }
 });
 
-// Step 2: Submit Payment Screenshot -> PENDING_VERIFICATION + send details & 1-click approve link to Owner WhatsApp
+// Step 2: Submit Razorpay Payment Link Reference & Optional Screenshot -> PENDING_VERIFICATION
 app.post(
   '/api/bookings/:bookingId/submit-proof',
   proofSubmitLimiter,
@@ -1070,7 +1070,7 @@ app.post(
   async (req, res) => {
     try {
       const { bookingId } = req.params;
-      const { paymentToken } = req.body || {};
+      const { paymentToken, paymentReference, utrNumber, amountPaid } = req.body || {};
 
       const tokenData = verifyToken(paymentToken);
       if (!tokenData || tokenData.bookingId !== bookingId || tokenData.purpose !== 'submit_payment_proof') {
@@ -1084,38 +1084,49 @@ app.post(
       if (booking.status !== 'PAYMENT_INITIATED') {
         return res.status(409).json({ error: `Payment proof already submitted (Current status: ${booking.status}).` });
       }
-      if (new Date() > new Date(booking.expires_at)) {
-        await updateBooking(bookingId, { status: 'EXPIRED' });
-        return res.status(410).json({ error: 'Payment window expired (5 mins). Please start a new booking.' });
+
+      const cleanRef = String(paymentReference || utrNumber || '').trim();
+      if (cleanRef.length < 6 || cleanRef.length > 64) {
+        return res.status(400).json({ error: 'Please enter a valid Razorpay payment ID or transaction reference (6-64 characters).' });
       }
 
-      if (!req.file || !req.file.buffer) {
-        return res.status(400).json({ error: 'Payment screenshot is required.' });
+      // Prevent duplicate payment reference across different bookings
+      const existingBookingId = await findBookingIdByUtr(cleanRef);
+      if (existingBookingId && existingBookingId !== booking.id) {
+        return res.status(409).json({ error: 'This Razorpay payment ID / transaction reference has already been submitted for another booking.' });
       }
 
-      const detected = detectImageMagicBytes(req.file.buffer);
-      if (!detected) {
-        return res.status(400).json({
-          error: 'Invalid image file. Only genuine PNG, JPEG, or WebP screenshots are accepted.',
-        });
+      let screenshotBase64 = null;
+      let screenshotMime = null;
+      let screenshotSha256 = null;
+      if (req.file && req.file.buffer) {
+        const detected = detectImageMagicBytes(req.file.buffer);
+        if (!detected) {
+          return res.status(400).json({
+            error: 'Invalid image file. Only genuine PNG, JPEG, or WebP screenshots are accepted.',
+          });
+        }
+        screenshotBase64 = req.file.buffer.toString('base64');
+        screenshotMime = detected.mime;
+        screenshotSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
       }
 
       const submittedAt = new Date().toISOString();
-      const screenshotSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
       const updatedBooking = await updateBooking(bookingId, {
         status: 'PENDING_VERIFICATION',
-        payment_mode: 'UPI_SCREENSHOT',
-        screenshot_base64: req.file.buffer.toString('base64'),
-        screenshot_mime: detected.mime,
+        payment_mode: 'RAZORPAY_LINK',
+        utr_number: cleanRef,
+        amount_paid_reported: amountPaid ? Number(amountPaid) : booking.total_amount,
+        screenshot_base64: screenshotBase64,
+        screenshot_mime: screenshotMime,
         screenshot_sha256: screenshotSha256,
-        screenshot_locked: true,
+        screenshot_locked: Boolean(screenshotBase64),
         payment_submitted_at: submittedAt,
       });
 
       const origin = `${req.protocol}://${req.get('host')}`;
       const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(booking.booker_phone)}`;
 
-      // Signed token for the Owner to view screenshot & click Generate Ticket from WhatsApp
       const approveToken = signToken({
         bookingId,
         purpose: 'owner_quick_approve',
@@ -1136,9 +1147,9 @@ app.post(
 
       await logAudit({
         bookingId,
-        action: 'PROOF_SUBMITTED_OWNER_NOTIFIED',
+        action: 'PAYMENT_REFERENCE_SUBMITTED',
         actor: booking.booker_phone,
-        details: `Owner WA: ${ownerWhatsapp} (${ownerCloudResult.mode})`,
+        details: `Ref: ${cleanRef}, Screenshot: ${Boolean(screenshotBase64)}`,
         ipAddress: getClientIp(req),
       });
 
@@ -1148,7 +1159,7 @@ app.post(
         ticketUrl,
         ownerWhatsappUrl,
         ownerCloudResult,
-        message: 'Payment proof submitted! Sent to Owner WhatsApp for 1-click ticket generation.',
+        message: 'Your payment will be manually verified by our team. Your booking is not confirmed until approval.',
       });
     } catch (err) {
       console.error('Error submitting payment proof:', err);

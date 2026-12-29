@@ -1,4 +1,6 @@
 (() => {
+  const RAZORPAY_PAYMENT_LINK = 'https://razorpay.me/@vpkarthikwebservices';
+
   // Subtle golden New Year 2027 sparkle animation
   const canvas = document.getElementById('sparkles-canvas');
   if (canvas) {
@@ -57,11 +59,10 @@
 
   // State
   let tiers = [];
+  let eventTitle = 'Malgudi Events — New Year Celebration 2027';
   const quantities = {};
-  let phonepeEnabled = false;
   let appliedCoupon = null;
   let currentPaymentSession = null;
-  let payTimerInterval = null;
 
   const globalAlert = document.getElementById('global-alert');
   function showAlert(msg, isError = true) {
@@ -80,7 +81,7 @@
     { id: 'vip_couple', name: 'VIP Couple Pass', subtitle: 'Priority Zone For Two • Premium Hospitality', price: 3499, guestsPerUnit: 2, badge: 'VIP', remaining: 100 },
     { id: 'kids', name: 'Kids Entry', subtitle: 'Children Entry • Games & Entertainment', price: 599, guestsPerUnit: 1, badge: 'KIDS', remaining: 150 },
     { id: 'group5', name: 'Group of 5 Pass', subtitle: 'Squad Entry For Five • Celebration Bundle', price: 6499, guestsPerUnit: 5, badge: 'SQUAD', remaining: 80 },
-    { id: 'test_1rs', name: 'Payment Test Pass (₹1)', subtitle: 'Live ₹1 UPI / PhonePe Verification Test Pass', price: 1, guestsPerUnit: 1, badge: 'TEST ₹1', remaining: 100 },
+    { id: 'test_1rs', name: 'Payment Test Pass (₹1)', subtitle: 'Live ₹1 Razorpay Link Test Pass', price: 1, guestsPerUnit: 1, badge: 'TEST ₹1', remaining: 100 },
   ];
 
   async function loadTiers() {
@@ -89,8 +90,10 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       tiers = data.tiers && data.tiers.length ? data.tiers : DEFAULT_TIERS;
-      phonepeEnabled = Boolean(data.phonepeEnabled);
-      if (data.eventName) document.getElementById('hero-title').textContent = data.eventName;
+      if (data.eventName) {
+        eventTitle = data.eventName;
+        document.getElementById('hero-title').textContent = data.eventName;
+      }
       if (data.venue) {
         document.getElementById('hero-venue').textContent = data.venue;
         document.getElementById('meta-venue').textContent = data.venue;
@@ -173,6 +176,7 @@
         <div class="summary-total"><span>Total Payable</span><span>₹0</span></div>
       `;
       btn.disabled = true;
+      btn.textContent = 'PAY NOW (₹0) →';
     } else {
       const discount = appliedCoupon ? Math.round((total * appliedCoupon.discountPercent) / 100) : 0;
       const finalTotal = Math.max(1, total - discount);
@@ -183,6 +187,7 @@
         <div class="summary-total"><span>Total Payable</span><span>₹${finalTotal.toLocaleString('en-IN')}</span></div>
       `;
       btn.disabled = false;
+      btn.textContent = `PAY NOW (₹${finalTotal.toLocaleString('en-IN')}) →`;
     }
   }
 
@@ -215,7 +220,7 @@
     }
   });
 
-  // Step 1 Submit -> Initialize booking & show PhonePe + Pay by any UPI app + Bank Transfer
+  // Step 1 Submit (PAY NOW) -> Initialize booking, open Razorpay Payment Link in new tab, & show submission form
   document.getElementById('booking-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     clearAlert();
@@ -228,9 +233,13 @@
       return showAlert('Please select at least one ticket pass.');
     }
 
+    const totalTicketsCount = items.reduce((sum, i) => sum + i.qty, 0);
     const btn = document.getElementById('init-pay-btn');
     btn.disabled = true;
-    btn.textContent = 'Preparing Payment Options...';
+    btn.textContent = 'Opening Razorpay Payment Page...';
+
+    // Open Razorpay Payment Link immediately in a new tab on user gesture
+    window.open(RAZORPAY_PAYMENT_LINK, '_blank', 'noopener,noreferrer');
 
     try {
       const payload = {
@@ -257,166 +266,48 @@
         bookerName: payload.bookerName,
         bookerEmail: payload.bookerEmail,
         bookerPhone: payload.bookerPhone,
+        totalTicketsCount,
       };
 
       document.getElementById('pay-booking-id').textContent = data.bookingId;
       document.getElementById('pay-amount-display').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
-      // Default to open-amount P2P QR if PhonePe Merchant PG is not enabled (avoids NPCI "payment is not permitted" on personal VPAs)
-      const initialQr = data.phonepeEnabled ? data.upi.qrDataUrl : (data.upi.openAmountQrDataUrl || data.upi.qrDataUrl);
-      document.getElementById('upi-qr-img').src = initialQr;
-      document.getElementById('download-qr-btn').href = initialQr;
-      document.getElementById('upi-id-label').textContent = data.upi.upiId;
-      let usingOpenQr = !data.phonepeEnabled;
-      document.getElementById('toggle-qr-mode-btn').textContent = usingOpenQr
-        ? 'Switch to Exact-Amount QR'
-        : 'Switch to Open-Amount QR (If App Blocks Fixed Amount)';
-      document.getElementById('toggle-qr-mode-btn').onclick = () => {
-        usingOpenQr = !usingOpenQr;
-        const nextSrc = usingOpenQr ? (data.upi.openAmountQrDataUrl || data.upi.qrDataUrl) : data.upi.qrDataUrl;
-        document.getElementById('upi-qr-img').src = nextSrc;
-        document.getElementById('download-qr-btn').href = nextSrc;
-        document.getElementById('toggle-qr-mode-btn').textContent = usingOpenQr
-          ? 'Switch to Exact-Amount QR'
-          : 'Switch to Open-Amount QR (If App Blocks Fixed Amount)';
-      };
-
-      const isAndroid = /Android/i.test(navigator.userAgent);
-      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-      const isMobile = isAndroid || isIOS;
-
-      const anyBtn = document.getElementById('btn-upi-any');
-      const ppBtn = document.getElementById('btn-upi-phonepe');
-      const gpBtn = document.getElementById('btn-upi-gpay');
-      const ptBtn = document.getElementById('btn-upi-paytm');
-
-      // When Merchant PG is NOT active, launching upi://pay with P2P VPA triggers NPCI "Payment is not permitted".
-      // Instead, copy the UPI ID automatically and launch the app's home screen directly on mobile.
-      if (data.phonepeEnabled) {
-        anyBtn.href = data.upi.upiUri;
-        ppBtn.href = isAndroid ? data.upi.phonepeAndroidIntent : data.upi.phonepeUri;
-        gpBtn.href = isAndroid ? data.upi.gpayAndroidIntent : (isIOS ? (data.upi.gpayIosUri || data.upi.gpayUri) : data.upi.gpayUri);
-        ptBtn.href = isAndroid ? data.upi.paytmAndroidIntent : data.upi.paytmUri;
-      } else {
-        anyBtn.href = '#bank-acc';
-        ppBtn.href = isAndroid ? 'intent://#Intent;package=com.phonepe.app;end' : 'phonepe://';
-        gpBtn.href = isAndroid ? 'intent://#Intent;package=com.google.android.apps.nbu.paisa.user;end' : 'gpay://';
-        ptBtn.href = isAndroid ? 'intent://#Intent;package=net.one97.paytm;end' : 'paytmmp://';
-      }
-
-      [
-        { el: anyBtn, name: 'UPI App' },
-        { el: ppBtn, name: 'PhonePe' },
-        { el: gpBtn, name: 'Google Pay' },
-        { el: ptBtn, name: 'Paytm' },
-      ].forEach(({ el, name }) => {
-        el.onclick = async (ev) => {
-          try {
-            await navigator.clipboard.writeText(data.upi.upiId);
-          } catch {}
-          if (!isMobile) {
-            ev.preventDefault();
-            const qrEl = document.getElementById('upi-qr-img');
-            qrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            showAlert(`UPI ID ${data.upi.upiId} copied! On Desktop, scan the QR code below with ${name} — or open this page on your phone to launch ${name} directly.`, false);
-          } else if (!data.phonepeEnabled) {
-            showAlert(`Copied ${data.upi.upiId}! Opening ${name} — paste the UPI ID and pay ₹${data.totalAmount}, then enter the 12-digit UTR below.`, false);
-          }
-        };
-      });
-
-      if (data.bankDetails) {
-        document.getElementById('bank-upi').textContent = data.bankDetails.upiId;
-        document.getElementById('bank-acc').textContent = data.bankDetails.accountNumber;
-        document.getElementById('bank-ifsc').textContent = data.bankDetails.ifsc;
-        document.getElementById('bank-name').textContent = data.bankDetails.accountName;
-      }
-
-      if (data.phonepeEnabled || phonepeEnabled) {
-        document.getElementById('phonepe-pg-box').classList.remove('hidden');
-      }
+      document.getElementById('sub-name').value = payload.bookerName;
+      document.getElementById('sub-phone').value = payload.bookerPhone;
+      document.getElementById('sub-email').value = payload.bookerEmail;
+      document.getElementById('sub-event').value = eventTitle;
+      document.getElementById('sub-tickets').value = totalTicketsCount;
+      document.getElementById('sub-amount').value = data.totalAmount;
 
       document.getElementById('step-select').classList.add('hidden');
       document.getElementById('step-payment').classList.remove('hidden');
-      startPaymentTimer(new Date(data.expiresAt).getTime());
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
-      btn.textContent = 'Proceed to Pay & Get E-Ticket →';
+      renderSummary();
     }
   });
 
-  function startPaymentTimer(expiresMs) {
-    if (payTimerInterval) clearInterval(payTimerInterval);
-    const timerEl = document.getElementById('pay-timer');
-    function tick() {
-      const rem = Math.max(0, expiresMs - Date.now());
-      const mins = Math.floor(rem / 60000);
-      const secs = Math.floor((rem % 60000) / 1000);
-      timerEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      if (rem === 0) {
-        clearInterval(payTimerInterval);
-        showAlert('Payment window expired. Please refresh and start a new booking.');
-      }
-    }
-    tick();
-    payTimerInterval = setInterval(tick, 1000);
-  }
-
-  // PhonePe Gateway v2 Checkout Redirect
-  document.getElementById('phonepe-pay-btn').addEventListener('click', async () => {
-    clearAlert();
-    if (!currentPaymentSession) return;
-    const btn = document.getElementById('phonepe-pay-btn');
-    btn.disabled = true;
-    btn.textContent = 'Connecting to PhonePe Gateway...';
-
-    try {
-      const res = await fetch('/api/phonepe/initiate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId: currentPaymentSession.bookingId }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.redirectUrl) {
-        throw new Error(data.error || 'Could not initiate PhonePe payment.');
-      }
-      window.location.href = data.redirectUrl;
-    } catch (err) {
-      showAlert(err.message);
-      btn.disabled = false;
-      btn.textContent = '⚡ Pay Instantly via PhonePe Gateway (Any UPI / QR / Cards)';
-    }
-  });
-
-  // Copy buttons for UPI ID / Account / IFSC
-  document.querySelectorAll('.copy-pill').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const val = btn.dataset.copy;
-      try {
-        await navigator.clipboard.writeText(val);
-        const old = btn.textContent;
-        btn.textContent = 'Copied!';
-        setTimeout(() => { btn.textContent = old; }, 1500);
-      } catch {
-        alert(`Copy: ${val}`);
-      }
-    });
-  });
-
-  // Direct UPI / Bank UTR + Screenshot Proof Submission
+  // Step 2: Submit Razorpay Payment ID / Reference & Optional Screenshot -> PENDING_VERIFICATION
   document.getElementById('proof-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     clearAlert();
     if (!currentPaymentSession) return;
 
+    const ref = document.getElementById('paymentReference').value.trim();
+    if (ref.length < 6) {
+      return showAlert('Please enter a valid Razorpay Payment ID or transaction reference.');
+    }
+
     const btn = document.getElementById('submit-proof-btn');
     btn.disabled = true;
-    btn.textContent = 'Submitting Payment Reference...';
+    btn.textContent = 'Submitting for Verification...';
 
     try {
       const fd = new FormData();
-      fd.append('utrNumber', document.getElementById('utrNumber').value.trim());
       fd.append('paymentToken', currentPaymentSession.paymentToken);
+      fd.append('paymentReference', ref);
+      fd.append('amountPaid', document.getElementById('sub-amount').value);
+
       const fileInput = document.getElementById('screenshotInput');
       if (fileInput.files && fileInput.files[0]) {
         fd.append('screenshot', fileInput.files[0]);
@@ -428,15 +319,19 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Could not submit payment proof.');
+        throw new Error(data.error || 'Could not submit payment details.');
       }
 
-      if (payTimerInterval) clearInterval(payTimerInterval);
-      window.location.href = `/ticket.html?id=${encodeURIComponent(currentPaymentSession.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
+      document.getElementById('proof-form').classList.add('hidden');
+      const pendingBox = document.getElementById('pending-box');
+      pendingBox.classList.remove('hidden');
+      document.getElementById('track-ticket-btn').href = data.ticketUrl || `/ticket.html?id=${encodeURIComponent(currentPaymentSession.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
+      document.getElementById('open-owner-wa-btn').href = data.ownerWhatsappUrl || '#';
+      showAlert('Your payment will be manually verified by our team. Your booking is not confirmed until approval.', false);
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
-      btn.textContent = 'Submit Payment Reference & Unlock Ticket →';
+      btn.textContent = 'Submit Payment for Manual Verification →';
     }
   });
 

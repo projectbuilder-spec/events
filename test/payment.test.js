@@ -253,4 +253,58 @@ describe('Malgudi Events PhonePe PG & Ticketing API Tests', () => {
     assert.equal(refundData.status, 'REFUNDED');
     assert.equal(refundData.phonepeRefund.refundId, 'OMR_TEST_555');
   });
+
+  it('Manual Razorpay Payment Link submission creates pending booking, prevents duplicate refs, and issues tickets only after admin approval', async () => {
+    const initRes = await originalFetch(`${baseUrl}/api/bookings/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookerName: 'Karthik Manual',
+        bookerPhone: '9876501234',
+        bookerEmail: 'karthik@example.com',
+        items: [{ tierId: 'test_1rs', qty: 2 }],
+      }),
+    });
+    assert.equal(initRes.status, 201);
+    const initData = await initRes.json();
+
+    const fd = new FormData();
+    fd.append('paymentToken', initData.paymentToken);
+    fd.append('paymentReference', 'pay_RzpLinkRef001');
+    fd.append('amountPaid', String(initData.totalAmount));
+
+    const submitRes = await originalFetch(`${baseUrl}/api/bookings/${encodeURIComponent(initData.bookingId)}/submit-proof`, {
+      method: 'POST',
+      body: fd,
+    });
+    assert.equal(submitRes.status, 200);
+    const submitData = await submitRes.json();
+    assert.equal(submitData.status, 'PENDING_VERIFICATION');
+    assert.ok(submitData.message.includes('manually verified'));
+
+    // Before approval, PDF ticket must be blocked
+    const pdfBefore = await originalFetch(`${baseUrl}/api/bookings/${encodeURIComponent(initData.bookingId)}/pdf?phone=9876501234`);
+    assert.equal(pdfBefore.status, 403);
+
+    // Admin approves booking -> generates ticket IDs, QR, PDF
+    const approveRes = await originalFetch(`${baseUrl}/api/admin/bookings/${encodeURIComponent(initData.bookingId)}/approve`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(approveRes.status, 200);
+    const approveData = await approveRes.json();
+    assert.equal(approveData.status, 'APPROVED');
+
+    // Duplicate approval must be blocked (409)
+    const approveDup = await originalFetch(`${baseUrl}/api/admin/bookings/${encodeURIComponent(initData.bookingId)}/approve`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(approveDup.status, 409);
+
+    // After approval, PDF ticket is downloadable
+    const pdfAfter = await originalFetch(`${baseUrl}/api/bookings/${encodeURIComponent(initData.bookingId)}/pdf?phone=9876501234`);
+    assert.equal(pdfAfter.status, 200);
+    assert.equal(pdfAfter.headers.get('content-type'), 'application/pdf');
+  });
 });

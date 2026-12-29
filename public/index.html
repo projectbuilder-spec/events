@@ -198,77 +198,90 @@
           </div>
 
           <button type="submit" id="init-pay-btn" class="btn-gold" disabled>
-            Proceed to Pay &amp; Get E-Ticket →
+            PAY NOW (₹0) →
           </button>
 
           <div class="security-badge">
             <span>🔒</span>
-            <span>Pay by any UPI app (PhonePe, GPay, Paytm, BHIM), Dynamic QR, or Bank Transfer • Instant Automated E-Ticket</span>
+            <span>Pay securely via Razorpay Payment Link • Manual team verification • PDF &amp; QR Ticket issued upon approval</span>
           </div>
         </form>
       </div>
     </section>
 
-    <!-- STEP 2: PAY TO QR, SAVE QR, COPY UPI ID & SEND SCREENSHOT TO OWNER WHATSAPP -->
+    <!-- STEP 2: RAZORPAY PAYMENT LINK + MANUAL PAYMENT SUBMISSION FORM -->
     <section id="step-payment" class="card hidden" style="max-width: 640px; margin: 0 auto 24px; text-align:center;">
-      <span class="status-pill status-PAYMENT_INITIATED" style="margin-bottom:12px;">Step 2: Scan QR &amp; Upload Screenshot</span>
-      <h2 class="section-title">Pay to QR or Copy UPI ID</h2>
+      <span class="status-pill status-PAYMENT_INITIATED" style="margin-bottom:12px;">Step 2: Complete Payment &amp; Submit Reference</span>
+      <h2 class="section-title">Pay via Razorpay Payment Link</h2>
       <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:14px;">
         Booking ID: <strong id="pay-booking-id" style="color:var(--gold);"></strong> •
-        Amount: <strong id="pay-amount-display" style="color:#86efac;">₹0</strong> •
-        Window: <strong id="pay-timer" style="color:#fcd34d;">05:00</strong>
+        Amount: <strong id="pay-amount-display" style="color:#86efac;">₹0</strong>
       </p>
 
-      <!-- Dynamic UPI QR Code -->
-      <div class="qr-panel">
-        <img id="upi-qr-img" src="" alt="UPI Payment QR" />
-        <div style="color:#1a070b;font-weight:800;font-size:0.85rem;margin-top:6px;">Scan with PhonePe / GPay / Paytm / BHIM</div>
-        <div style="color:#57473c;font-size:0.75rem;">UPI ID: <strong id="upi-id-label">mamathadhatri@ybl</strong></div>
-      </div>
-      <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:8px 0 14px;">
-        <a id="download-qr-btn" href="#" download="malgudi-upi-qr.png" class="btn-gold" style="width:auto;padding:8px 18px;font-size:0.84rem;text-decoration:none;">⬇ Save QR Code</a>
-        <button type="button" id="copy-upi-top-btn" class="btn-outline" style="padding:8px 18px;font-size:0.84rem;">📋 Copy UPI ID (mamathadhatri@ybl)</button>
-        <button type="button" id="toggle-qr-mode-btn" class="btn-outline" style="padding:8px 14px;font-size:0.78rem;">Switch QR Mode</button>
-      </div>
-
-      <!-- Direct Bank Transfer / NEFT / IMPS Details -->
-      <div class="bank-box">
-        <div style="font-weight:700;color:var(--gold);margin-bottom:8px;font-size:0.86rem;">🏦 UPI &amp; Canara Bank Details</div>
-        <div class="bank-row">
-          <span style="color:var(--text-muted);">UPI ID</span>
-          <span><strong id="bank-upi">mamathadhatri@ybl</strong><button type="button" class="copy-pill" data-copy="mamathadhatri@ybl">Copy</button></span>
-        </div>
-        <div class="bank-row">
-          <span style="color:var(--text-muted);">Account Number</span>
-          <span><strong id="bank-acc">19152210013536</strong><button type="button" class="copy-pill" data-copy="19152210013536">Copy</button></span>
-        </div>
-        <div class="bank-row">
-          <span style="color:var(--text-muted);">IFSC Code</span>
-          <span><strong id="bank-ifsc">CNRB0011900</strong><button type="button" class="copy-pill" data-copy="CNRB0011900">Copy</button></span>
-        </div>
-        <div class="bank-row">
-          <span style="color:var(--text-muted);">Payee Name</span>
-          <span><strong id="bank-name">Malgudi Events</strong></span>
+      <div style="margin: 16px 0;">
+        <a id="razorpay-link-btn" href="https://razorpay.me/@vpkarthikwebservices" target="_blank" rel="noopener noreferrer" class="btn-gold" style="display:inline-block;width:auto;padding:14px 34px;font-size:1.08rem;text-decoration:none;background:linear-gradient(90deg,#16a34a,#22c55e);color:#fff;">
+          💳 PAY NOW
+        </a>
+        <div style="font-size:0.8rem;color:var(--text-muted);margin-top:8px;">
+          Opens <strong>https://razorpay.me/@vpkarthikwebservices</strong> in a new tab. After paying, return here and submit your payment reference below.
         </div>
       </div>
 
-      <!-- Screenshot-Only Submission (No UTR) -> Sends details + review link to Owner WhatsApp -->
+      <div class="alert" style="background:rgba(245,197,66,0.12);border:1px solid rgba(245,197,66,0.45);color:#fde68a;margin:16px 0;text-align:left;">
+        ⏳ <strong>Important:</strong> Your payment will be manually verified by our team. Your booking is not confirmed until approval.
+      </div>
+
+      <!-- Payment Submission Form -->
       <form id="proof-form" style="text-align:left;background:rgba(255,255,255,0.03);border:1px solid rgba(212,175,55,0.28);border-radius:14px;padding:16px;margin-top:16px;">
-        <div style="font-weight:700;color:#fff;margin-bottom:4px;font-size:0.95rem;">📸 Upload Payment Screenshot (No UTR Needed)</div>
-        <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 12px;">Upload your payment screenshot below. All your booking details &amp; screenshot review link will be sent to the Owner's WhatsApp for manual verification &amp; ticket approval.</p>
-        <div class="form-group">
-          <label class="form-label" for="screenshotInput">Payment Screenshot (PNG / JPG / WebP) *</label>
-          <input class="form-input" id="screenshotInput" type="file" required accept="image/png,image/jpeg,image/webp" />
+        <div style="font-weight:700;color:#fff;margin-bottom:4px;font-size:0.95rem;">Submit Payment Details for Verification</div>
+        <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 12px;">Fill in your Razorpay Payment ID / Transaction Reference after completing payment.</p>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="sub-name">Customer Name *</label>
+            <input class="form-input" id="sub-name" type="text" readonly />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sub-phone">Mobile Number *</label>
+            <input class="form-input" id="sub-phone" type="tel" readonly />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sub-email">Email *</label>
+            <input class="form-input" id="sub-email" type="email" readonly />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sub-event">Event Name *</label>
+            <input class="form-input" id="sub-event" type="text" readonly />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sub-tickets">Number of Tickets *</label>
+            <input class="form-input" id="sub-tickets" type="number" readonly />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sub-amount">Amount Paid (₹) *</label>
+            <input class="form-input" id="sub-amount" type="number" required min="1" />
+          </div>
         </div>
-        <button type="submit" id="submit-proof-btn" class="btn-gold">Send Screenshot to Owner WhatsApp →</button>
+
+        <div class="form-group">
+          <label class="form-label" for="paymentReference">Razorpay Payment ID or Transaction Reference *</label>
+          <input class="form-input" id="paymentReference" type="text" required minlength="6" maxlength="64" placeholder="e.g. pay_Px9AbCdEf12345 or UPI Ref" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="screenshotInput">Payment Screenshot (Optional, PNG / JPG / WebP)</label>
+          <input class="form-input" id="screenshotInput" type="file" accept="image/png,image/jpeg,image/webp" />
+        </div>
+        <button type="submit" id="submit-proof-btn" class="btn-gold">Submit Payment for Manual Verification →</button>
       </form>
 
-      <div id="wa-handoff-box" class="hidden" style="margin-top:16px;padding:16px;border-radius:14px;background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.4);text-align:center;">
-        <div style="font-weight:700;color:#86efac;margin-bottom:8px;">✓ Screenshot Uploaded!</div>
-        <p style="font-size:0.84rem;color:#e5e7eb;margin:0 0 12px;">Click below to send your details to the Owner's WhatsApp, then track your ticket status.</p>
+      <div id="pending-box" class="hidden" style="margin-top:16px;padding:18px;border-radius:14px;background:rgba(245,197,66,0.12);border:1px solid rgba(245,197,66,0.45);text-align:center;">
+        <div style="font-weight:800;color:var(--gold);font-size:1.05rem;margin-bottom:8px;">⏳ Pending Team Verification</div>
+        <p style="font-size:0.88rem;color:#f5e6c8;margin:0 0 14px;">
+          Your payment will be manually verified by our team. Your booking is not confirmed until approval.
+        </p>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-          <a id="open-owner-wa-btn" href="#" target="_blank" class="btn-gold" style="width:auto;padding:10px 20px;text-decoration:none;background:linear-gradient(90deg,#16a34a,#22c55e);color:#fff;">📲 Send Details to Owner WhatsApp</a>
-          <a id="track-ticket-btn" href="#" class="btn-outline" style="text-decoration:none;">View Ticket Status →</a>
+          <a id="track-ticket-btn" href="#" class="btn-gold" style="width:auto;padding:10px 22px;text-decoration:none;">Track Booking Status →</a>
+          <a id="open-owner-wa-btn" href="#" target="_blank" class="btn-outline" style="text-decoration:none;">📲 Notify Team on WhatsApp</a>
         </div>
       </div>
     </section>
