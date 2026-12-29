@@ -257,23 +257,23 @@ function buildUpiUri(upiId, ownerName, amount, bookingId, scheme = 'upi://pay') 
 }
 
 function buildAllUpiLinks(upiId, ownerName, amount, bookingId) {
-  const query = new URLSearchParams({
+  // Clean P2P-safe QR URI (omits merchant-only `tr` parameter which triggers NPCI security decline on personal @ybl VPAs)
+  const qrQuery = new URLSearchParams({
     pa: upiId,
     pn: ownerName,
     am: Number(amount).toFixed(2),
     cu: 'INR',
-    tr: bookingId,
     tn: `MalgudiNY2027 ${bookingId}`,
   }).toString();
 
   return {
-    upiUri: `upi://pay?${query}`,
-    gpayUri: `tez://upi/pay?${query}`,
-    gpayAndroidIntent: `intent://upi/pay?${query}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`,
-    phonepeUri: `phonepe://pay?${query}`,
-    phonepeAndroidIntent: `intent://pay?${query}#Intent;scheme=upi;package=com.phonepe.app;end`,
-    paytmUri: `paytmmp://pay?${query}`,
-    paytmAndroidIntent: `intent://pay?${query}#Intent;scheme=upi;package=net.one97.paytm;end`,
+    upiUri: `upi://pay?${qrQuery}`,
+    gpayUri: `tez://upi/pay?${qrQuery}`,
+    gpayAndroidIntent: `intent://upi/pay?${qrQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`,
+    phonepeUri: `phonepe://pay?${qrQuery}`,
+    phonepeAndroidIntent: `intent://pay?${qrQuery}#Intent;scheme=upi;package=com.phonepe.app;end`,
+    paytmUri: `paytmmp://pay?${qrQuery}`,
+    paytmAndroidIntent: `intent://pay?${qrQuery}#Intent;scheme=upi;package=net.one97.paytm;end`,
   };
 }
 
