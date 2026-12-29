@@ -7,6 +7,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const QRCode = require('qrcode');
+const Razorpay = require('razorpay');
 
 const {
   getSetting,
@@ -84,17 +85,18 @@ const TICKET_TIERS = {
   },
 };
 
-// Security headers
+// Security headers (configured to allow Razorpay Standard Checkout)
 app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://checkout.razorpay.com'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        imgSrc: ["'self'", 'data:', 'blob:'],
-        connectSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.razorpay.com'],
+        frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+        connectSrc: ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
       },
     },
   })
@@ -319,8 +321,159 @@ app.get('/api/event-info', (req, res) => {
     dateLabel: 'December 31, 2026 • 7:00 PM Onwards',
     helplines: ['77958 03100', '82771 65771'],
     instagram: '@malgudievents_official',
+    razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
     tiers: Object.values(TICKET_TIERS),
   });
+});
+
+function getRazorpayClient() {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keyId || !keySecret) {
+    return null;
+  }
+  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+}
+
+// Razorpay Step 1: Create Order
+app.post('/api/create-order', bookingInitLimiter, async (req, res) => {
+  try {
+    const razorpay = getRazorpayClient();
+    if (!razorpay) {
+      return res.status(401).json({ error: 'Razorpay credentials not configured on server.' });
+    }
+
+    const { amount, currency = 'INR', receipt, bookingId } = req.body || {};
+    let amountPaise = Number(amount);
+
+    // If tied to a booking, enforce authoritative server-side booking amount
+    if (bookingId) {
+      const booking = await getBooking(String(bookingId).trim().toUpperCase());
+      if (!booking) {
+        return res.status(404).json({ error: 'Booking not found.' });
+      }
+      amountPaise = Math.round(Number(booking.total_amount) * 100);
+    }
+
+    if (!Number.isInteger(amountPaise) || amountPaise < 100) {
+      return res.status(400).json({ error: 'Amount must be at least 100 paise (₹1).' });
+    }
+
+    const order = await razorpay.orders.create({
+      amount: amountPaise,
+      currency: String(currency || 'INR').toUpperCase(),
+      receipt: String(receipt || bookingId || `rcpt_${Date.now()}`).slice(0, 40),
+    });
+
+    if (bookingId) {
+      await updateBooking(String(bookingId).trim().toUpperCase(), {
+        razorpay_order_id: order.id,
+      });
+    }
+
+    res.json({
+      order_id: order.id,
+      amount: order.amount,
+      currency: order.currency,
+    });
+  } catch (err) {
+    const statusCode = err?.statusCode || err?.error?.statusCode;
+    if (statusCode === 401) {
+      return res.status(401).json({ error: 'Razorpay authentication failed. Check RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET.' });
+    }
+    console.error('Razorpay create-order error:', err);
+    res.status(500).json({ error: err?.error?.description || 'Failed to create Razorpay order.' });
+  }
+});
+
+// Razorpay Step 3: Verify Payment Signature
+app.post('/api/verify-payment', async (req, res) => {
+  try {
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (!keySecret) {
+      return res.status(401).json({ error: 'Razorpay secret not configured on server.' });
+    }
+
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, bookingId } = req.body || {};
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({ error: 'Missing razorpay_order_id, razorpay_payment_id, or razorpay_signature.' });
+    }
+
+    const expectedSignature = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest('hex');
+
+    if (!safeEqual(String(razorpay_signature), expectedSignature)) {
+      return res.status(400).json({ verified: false, error: 'Invalid payment signature. Payment not verified.' });
+    }
+
+    const result = {
+      ok: true,
+      verified: true,
+      razorpay_order_id,
+      razorpay_payment_id,
+    };
+
+    if (bookingId) {
+      const cleanId = String(bookingId).trim().toUpperCase();
+      const booking = await getBooking(cleanId);
+      if (booking) {
+        const ticketSignature = signTicket(booking.id, booking.booker_phone, booking.total_amount);
+        const now = new Date().toISOString();
+        const updatedBooking = await updateBooking(booking.id, {
+          status: 'APPROVED',
+          payment_mode: 'RAZORPAY',
+          razorpay_order_id,
+          razorpay_payment_id,
+          utr_number: razorpay_payment_id,
+          verified_at: now,
+          verified_by: 'RAZORPAY_SIGNATURE_VERIFIED',
+          ticket_signature: ticketSignature,
+          rejection_reason: null,
+        });
+
+        const origin = `${req.protocol}://${req.get('host')}`;
+        const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
+
+        let emailResult = { sent: false };
+        try {
+          emailResult = await sendTicketEmail(updatedBooking, ticketUrl);
+        } catch (mailErr) {
+          console.error('Razorpay ticket email warning:', mailErr.message);
+        }
+
+        const waMsg = buildWhatsAppTicketMessage(updatedBooking, ticketUrl);
+        const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waMsg);
+        const qrPayload = JSON.stringify({ id: booking.id, sig: ticketSignature });
+        const ticketQrDataUrl = await QRCode.toDataURL(qrPayload, {
+          width: 260,
+          margin: 2,
+          color: { dark: '#1a0a0e', light: '#ffffff' },
+        });
+
+        await logAudit({
+          bookingId: booking.id,
+          action: 'RAZORPAY_PAYMENT_VERIFIED',
+          actor: booking.booker_phone,
+          details: `Order: ${razorpay_order_id}, Payment: ${razorpay_payment_id}`,
+          ipAddress: getClientIp(req),
+        });
+
+        result.bookingId = booking.id;
+        result.status = 'APPROVED';
+        result.ticketUrl = ticketUrl;
+        result.ticketQrDataUrl = ticketQrDataUrl;
+        result.whatsappUrl = whatsappUrl;
+        result.emailResult = emailResult;
+      }
+    }
+
+    res.json(result);
+  } catch (err) {
+    console.error('Razorpay verify-payment error:', err);
+    res.status(500).json({ error: 'Payment verification failed.' });
+  }
 });
 
 // Generate scannable QR code for the Event Booking Poster

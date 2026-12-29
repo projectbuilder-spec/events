@@ -160,6 +160,14 @@
         </div>
 
         <div>
+          <div id="razorpay-box" class="alert" style="background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.4);color:#bbf7d0;margin-bottom:16px;">
+            <div style="font-weight:800;margin-bottom:6px;">⚡ Instant Online Payment (Razorpay)</div>
+            <div style="font-size:0.85rem;margin-bottom:10px;color:#d1fae5;">Pay via UPI, PhonePe, GPay, Cards, or NetBanking and get your E-Ticket immediately!</div>
+            <button type="button" id="razorpay-pay-btn" class="btn-gold" style="background:linear-gradient(90deg,#16a34a,#22c55e);color:#fff;">
+              💳 Pay Now with Razorpay
+            </button>
+          </div>
+
           <form id="proof-form">
             <div class="alert" style="background:rgba(245,197,66,0.1);border:1px solid rgba(245,197,66,0.35);color:#ffe699;">
               <strong>Instant E-Ticket:</strong> After paying to <strong>mamathadhatri@ybl</strong>, upload your payment screenshot below. Your New Year 2027 E-Ticket will unlock immediately and be sent to your WhatsApp &amp; Email!
@@ -205,6 +213,7 @@
     </section>
   </div>
 
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

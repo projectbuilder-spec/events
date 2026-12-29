@@ -58,6 +58,7 @@
   // State
   let tiers = [];
   const quantities = {};
+  let razorpayKeyId = '';
   let appliedCoupon = null; // { code, discountPercent }
   let currentPaymentSession = null;
   let payTimerInterval = null;
@@ -77,6 +78,7 @@
     const res = await fetch('/api/event-info');
     const data = await res.json();
     tiers = data.tiers || [];
+    razorpayKeyId = data.razorpayKeyId || '';
     for (const t of tiers) quantities[t.id] = 0;
     renderTiers();
     renderSummary();
@@ -228,6 +230,8 @@
 
       currentPaymentSession = {
         ...data,
+        bookerName: payload.bookerName,
+        bookerEmail: payload.bookerEmail,
         bookerPhone: payload.bookerPhone,
       };
 
@@ -314,6 +318,109 @@
           break;
         }
       }
+    }
+  });
+
+  // Razorpay Standard Checkout Handler
+  document.getElementById('razorpay-pay-btn').addEventListener('click', async () => {
+    clearAlert();
+    if (!currentPaymentSession) return;
+    if (typeof window.Razorpay === 'undefined') {
+      return showAlert('Razorpay Checkout script failed to load. Please check your internet connection.');
+    }
+    if (!razorpayKeyId) {
+      return showAlert('Razorpay Key ID is not configured on the server.');
+    }
+
+    const rzpBtn = document.getElementById('razorpay-pay-btn');
+    rzpBtn.disabled = true;
+    rzpBtn.textContent = 'Creating Razorpay Order...';
+
+    try {
+      const orderRes = await fetch('/api/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: Math.round(Number(currentPaymentSession.totalAmount) * 100),
+          currency: 'INR',
+          receipt: currentPaymentSession.bookingId,
+          bookingId: currentPaymentSession.bookingId,
+        }),
+      });
+      const orderData = await orderRes.json();
+      if (!orderRes.ok) {
+        throw new Error(orderData.error || 'Could not create Razorpay order.');
+      }
+
+      const options = {
+        key: razorpayKeyId,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: 'Malgudi Events',
+        description: `New Year 2027 Passes (${currentPaymentSession.bookingId})`,
+        order_id: orderData.order_id,
+        prefill: {
+          name: currentPaymentSession.bookerName || '',
+          email: currentPaymentSession.bookerEmail || '',
+          contact: currentPaymentSession.bookerPhone || '',
+        },
+        theme: { color: '#f5c542' },
+        modal: {
+          ondismiss: () => {
+            showAlert('Payment cancelled. You can retry with Razorpay or pay via UPI QR.');
+            rzpBtn.disabled = false;
+            rzpBtn.textContent = '💳 Pay Now with Razorpay';
+          },
+        },
+        handler: async (response) => {
+          try {
+            rzpBtn.textContent = 'Verifying Payment Signature...';
+            const verifyRes = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                bookingId: currentPaymentSession.bookingId,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok || !verifyData.verified) {
+              throw new Error(verifyData.error || 'Payment signature verification failed.');
+            }
+
+            if (payTimerInterval) clearInterval(payTimerInterval);
+            document.getElementById('step-payment').classList.add('hidden');
+            document.getElementById('step-pending').classList.remove('hidden');
+            document.getElementById('pending-booking-id').textContent = verifyData.bookingId || currentPaymentSession.bookingId;
+            document.getElementById('track-ticket-link').href =
+              verifyData.ticketUrl || `/ticket.html?id=${encodeURIComponent(currentPaymentSession.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
+            if (verifyData.whatsappUrl) {
+              const waBtn = document.getElementById('pending-wa-link');
+              waBtn.href = verifyData.whatsappUrl;
+              waBtn.textContent = '📲 Open E-Ticket in WhatsApp';
+              window.open(verifyData.whatsappUrl, '_blank');
+            }
+          } catch (verErr) {
+            showAlert(verErr.message);
+            rzpBtn.disabled = false;
+            rzpBtn.textContent = '💳 Pay Now with Razorpay';
+          }
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', (resp) => {
+        showAlert(`Payment failed: ${resp.error?.description || 'Transaction declined.'}`);
+        rzpBtn.disabled = false;
+        rzpBtn.textContent = '💳 Pay Now with Razorpay';
+      });
+      rzp.open();
+    } catch (err) {
+      showAlert(err.message);
+      rzpBtn.disabled = false;
+      rzpBtn.textContent = '💳 Pay Now with Razorpay';
     }
   });
 
