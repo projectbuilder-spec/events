@@ -1,7 +1,6 @@
 require('dotenv').config();
 
 const path = require('node:path');
-const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
 const helmet = require('helmet');
@@ -9,7 +8,17 @@ const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const QRCode = require('qrcode');
 
-const { db, getSetting, setSetting, logAudit } = require('./db');
+const {
+  getSetting,
+  setSetting,
+  createBooking,
+  getBooking,
+  updateBooking,
+  findBookingIdByUtr,
+  listBookings,
+  getStats,
+  logAudit,
+} = require('./db');
 const {
   safeEqual,
   signToken,
@@ -24,19 +33,8 @@ const { isSmtpConfigured, sendTicketEmail } = require('./mailer');
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
-// Seed default owner UPI settings from .env if not already in DB
-if (!getSetting('owner_upi_id')) {
-  setSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl');
-}
-if (!getSetting('owner_name')) {
-  setSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events');
-}
-
-// Private uploads directory (NOT inside public/)
-const uploadsDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
+// Required behind Vercel / reverse proxies for express-rate-limit & req.protocol
+app.set('trust proxy', 1);
 
 // Authoritative server-side ticket catalog (matches event posters)
 const TICKET_TIERS = {
@@ -126,14 +124,14 @@ const adminLoginLimiter = rateLimit({
   message: { error: 'Too many login attempts. Locked for 15 minutes.' },
 });
 
-// Multer memory storage for magic-byte inspection before writing to disk
+// Multer memory storage for magic-byte inspection
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
+  limits: { fileSize: 3 * 1024 * 1024 }, // 3 MB max for serverless payload safety
 });
 
 function getClientIp(req) {
-  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
 }
 
 function generateBookingId() {
@@ -228,28 +226,34 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
 
     const bookingId = generateBookingId();
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000); // 15-minute payment window
+    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
 
-    db.prepare(`
-      INSERT INTO bookings (
-        id, booker_name, booker_email, booker_phone, guest_names,
-        items_json, total_guests, total_amount, status, expires_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PAYMENT_INITIATED', ?, ?)
-    `).run(
-      bookingId,
-      cleanName,
-      cleanEmail,
-      cleanPhone,
-      cleanGuests,
-      JSON.stringify(normalizedItems),
-      totalGuests,
-      totalAmount,
-      expiresAt.toISOString(),
-      now.toISOString()
-    );
+    await createBooking({
+      id: bookingId,
+      booker_name: cleanName,
+      booker_email: cleanEmail,
+      booker_phone: cleanPhone,
+      guest_names: cleanGuests,
+      items_json: JSON.stringify(normalizedItems),
+      total_guests: totalGuests,
+      total_amount: totalAmount,
+      status: 'PAYMENT_INITIATED',
+      utr_number: null,
+      screenshot_base64: null,
+      screenshot_mime: null,
+      payment_submitted_at: null,
+      verified_at: null,
+      verified_by: null,
+      rejection_reason: null,
+      ticket_signature: null,
+      checked_in: 0,
+      checked_in_at: null,
+      expires_at: expiresAt.toISOString(),
+      created_at: now.toISOString(),
+    });
 
-    const ownerUpiId = getSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl');
-    const ownerName = getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events');
+    const ownerUpiId = await getSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl');
+    const ownerName = await getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events');
     const upiUri = buildUpiUri(ownerUpiId, ownerName, totalAmount, bookingId);
     const upiQrDataUrl = await QRCode.toDataURL(upiUri, {
       width: 280,
@@ -263,7 +267,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
       exp: expiresAt.getTime(),
     });
 
-    logAudit({
+    await logAudit({
       bookingId,
       action: 'PAYMENT_INITIALIZED',
       actor: cleanPhone,
@@ -297,7 +301,7 @@ app.post(
   '/api/bookings/:bookingId/submit-proof',
   proofSubmitLimiter,
   upload.single('screenshot'),
-  (req, res) => {
+  async (req, res) => {
     try {
       const { bookingId } = req.params;
       const { paymentToken, utrNumber } = req.body || {};
@@ -307,7 +311,7 @@ app.post(
         return res.status(403).json({ error: 'Invalid or expired payment session. Please initialize a new booking.' });
       }
 
-      const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+      const booking = await getBooking(bookingId);
       if (!booking) {
         return res.status(404).json({ error: 'Booking not found.' });
       }
@@ -315,7 +319,7 @@ app.post(
         return res.status(409).json({ error: `Payment proof already submitted (Current status: ${booking.status}).` });
       }
       if (new Date() > new Date(booking.expires_at)) {
-        db.prepare("UPDATE bookings SET status = 'EXPIRED' WHERE id = ?").run(bookingId);
+        await updateBooking(bookingId, { status: 'EXPIRED' });
         return res.status(410).json({ error: 'Payment window expired (15 mins). Please start a new booking.' });
       }
 
@@ -326,11 +330,8 @@ app.post(
         });
       }
 
-      // Prevent UTR replay across bookings
-      const existingUtr = db
-        .prepare('SELECT id FROM bookings WHERE utr_number = ? AND id != ?')
-        .get(cleanUtr, bookingId);
-      if (existingUtr) {
+      const existingUtrBookingId = await findBookingIdByUtr(cleanUtr);
+      if (existingUtrBookingId && existingUtrBookingId !== bookingId) {
         return res.status(409).json({
           error: 'This UTR / Transaction Reference has already been used for another booking.',
         });
@@ -347,26 +348,20 @@ app.post(
         });
       }
 
-      const safeFilename = `${bookingId}-${crypto.randomBytes(6).toString('hex')}.${detected.ext}`;
-      const destPath = path.join(uploadsDir, safeFilename);
-      fs.writeFileSync(destPath, req.file.buffer);
-
       const submittedAt = new Date().toISOString();
-      db.prepare(`
-        UPDATE bookings
-        SET status = 'PENDING_VERIFICATION',
-            utr_number = ?,
-            screenshot_filename = ?,
-            screenshot_mime = ?,
-            payment_submitted_at = ?
-        WHERE id = ?
-      `).run(cleanUtr, safeFilename, detected.mime, submittedAt, bookingId);
+      await updateBooking(bookingId, {
+        status: 'PENDING_VERIFICATION',
+        utr_number: cleanUtr,
+        screenshot_base64: req.file.buffer.toString('base64'),
+        screenshot_mime: detected.mime,
+        payment_submitted_at: submittedAt,
+      });
 
-      logAudit({
+      await logAudit({
         bookingId,
         action: 'PROOF_SUBMITTED',
         actor: booking.booker_phone,
-        details: `UTR: ${cleanUtr}, Screenshot: ${safeFilename}`,
+        details: `UTR: ${cleanUtr}`,
         ipAddress: getClientIp(req),
       });
 
@@ -383,18 +378,17 @@ app.post(
   }
 );
 
-// Public booking status & soft-copy ticket endpoint (requires bookingId + last 4 digits or full phone for privacy)
+// Public booking status & soft-copy ticket endpoint
 app.get('/api/bookings/:bookingId/status', async (req, res) => {
   try {
     const bookingId = String(req.params.bookingId || '').trim().toUpperCase();
     const phone = String(req.query.phone || '').replace(/\D/g, '');
 
-    const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+    const booking = await getBooking(bookingId);
     if (!booking) {
       return res.status(404).json({ error: 'Booking ID not found.' });
     }
 
-    // Require matching phone number to view full ticket details
     if (!phone || phone !== booking.booker_phone) {
       return res.status(403).json({
         error: 'Please provide the registered 10-digit mobile number to view this booking.',
@@ -419,7 +413,6 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
       createdAt: booking.created_at,
     };
 
-    // Only issue soft-copy ticket QR & signature if Owner has APPROVED the payment!
     if (booking.status === 'APPROVED' && booking.ticket_signature) {
       const qrPayload = JSON.stringify({
         id: booking.id,
@@ -442,13 +435,13 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
 
 // ---------- OWNER / ADMIN ENDPOINTS ----------
 
-app.post('/api/admin/login', adminLoginLimiter, (req, res) => {
+app.post('/api/admin/login', adminLoginLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   const expectedUser = process.env.ADMIN_USERNAME || 'owner';
   const expectedPass = process.env.ADMIN_PASSWORD || 'Malgudi@2027';
 
   if (!safeEqual(String(username || ''), expectedUser) || !safeEqual(String(password || ''), expectedPass)) {
-    logAudit({
+    await logAudit({
       action: 'ADMIN_LOGIN_FAILED',
       actor: String(username || 'unknown'),
       ipAddress: getClientIp(req),
@@ -459,17 +452,17 @@ app.post('/api/admin/login', adminLoginLimiter, (req, res) => {
   const sessionToken = signToken({
     role: 'owner',
     username: expectedUser,
-    exp: Date.now() + 8 * 60 * 60 * 1000, // 8 hours
+    exp: Date.now() + 8 * 60 * 60 * 1000,
   });
 
   res.cookie('malgudi_admin_session', sessionToken, {
     httpOnly: true,
     sameSite: 'strict',
-    secure: process.env.NODE_ENV === 'production',
+    secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL),
     maxAge: 8 * 60 * 60 * 1000,
   });
 
-  logAudit({
+  await logAudit({
     action: 'ADMIN_LOGIN_SUCCESS',
     actor: expectedUser,
     ipAddress: getClientIp(req),
@@ -483,39 +476,22 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/dashboard', requireAdmin, (req, res) => {
-  const statusFilter = req.query.status;
-  let rows;
-  if (statusFilter && statusFilter !== 'ALL') {
-    rows = db
-      .prepare('SELECT * FROM bookings WHERE status = ? ORDER BY created_at DESC')
-      .all(statusFilter);
-  } else {
-    rows = db.prepare('SELECT * FROM bookings ORDER BY created_at DESC').all();
-  }
-
-  const stats = db
-    .prepare(`
-      SELECT
-        COUNT(*) AS totalBookings,
-        SUM(CASE WHEN status = 'PENDING_VERIFICATION' THEN 1 ELSE 0 END) AS pendingCount,
-        SUM(CASE WHEN status = 'APPROVED' THEN 1 ELSE 0 END) AS approvedCount,
-        SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) AS rejectedCount,
-        COALESCE(SUM(CASE WHEN status = 'APPROVED' THEN total_amount ELSE 0 END), 0) AS verifiedRevenue,
-        COALESCE(SUM(CASE WHEN status = 'APPROVED' THEN total_guests ELSE 0 END), 0) AS confirmedGuests
-      FROM bookings
-    `)
-    .get();
+app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
+  const statusFilter = req.query.status || 'ALL';
+  const rows = await listBookings(statusFilter);
+  const stats = await getStats();
 
   res.json({
     stats,
     settings: {
-      ownerUpiId: getSetting('owner_upi_id'),
-      ownerName: getSetting('owner_name'),
+      ownerUpiId: await getSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl'),
+      ownerName: await getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events'),
       smtpConfigured: isSmtpConfigured(),
     },
     bookings: rows.map((r) => ({
       ...r,
+      screenshot_base64: undefined, // keep dashboard payload light
+      hasScreenshot: Boolean(r.screenshot_base64),
       items: JSON.parse(r.items_json),
       checkedIn: Boolean(r.checked_in),
     })),
@@ -523,31 +499,23 @@ app.get('/api/admin/dashboard', requireAdmin, (req, res) => {
 });
 
 // Serve uploaded payment screenshot ONLY to authenticated Owner
-app.get('/api/admin/bookings/:bookingId/screenshot', requireAdmin, (req, res) => {
-  const booking = db
-    .prepare('SELECT screenshot_filename, screenshot_mime FROM bookings WHERE id = ?')
-    .get(req.params.bookingId);
-
-  if (!booking || !booking.screenshot_filename) {
+app.get('/api/admin/bookings/:bookingId/screenshot', requireAdmin, async (req, res) => {
+  const booking = await getBooking(req.params.bookingId);
+  if (!booking || !booking.screenshot_base64) {
     return res.status(404).json({ error: 'Screenshot not found.' });
   }
 
-  const safeName = path.basename(booking.screenshot_filename);
-  const filePath = path.join(uploadsDir, safeName);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: 'Screenshot file missing on disk.' });
-  }
-
+  const buf = Buffer.from(booking.screenshot_base64, 'base64');
   res.setHeader('Content-Type', booking.screenshot_mime || 'image/png');
   res.setHeader('Cache-Control', 'no-store');
-  fs.createReadStream(filePath).pipe(res);
+  res.send(buf);
 });
 
 // Owner approves payment -> generates signed ticket & sends soft-copy email
 app.post('/api/admin/bookings/:bookingId/approve', requireAdmin, async (req, res) => {
   try {
     const { bookingId } = req.params;
-    const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+    const booking = await getBooking(bookingId);
     if (!booking) {
       return res.status(404).json({ error: 'Booking not found.' });
     }
@@ -560,17 +528,14 @@ app.post('/api/admin/bookings/:bookingId/approve', requireAdmin, async (req, res
     const ticketSignature = signTicket(booking.id, booking.booker_phone, booking.total_amount);
     const verifiedAt = new Date().toISOString();
 
-    db.prepare(`
-      UPDATE bookings
-      SET status = 'APPROVED',
-          verified_at = ?,
-          verified_by = ?,
-          ticket_signature = ?,
-          rejection_reason = NULL
-      WHERE id = ?
-    `).run(verifiedAt, req.adminUser, ticketSignature, bookingId);
+    const updatedBooking = await updateBooking(bookingId, {
+      status: 'APPROVED',
+      verified_at: verifiedAt,
+      verified_by: req.adminUser,
+      ticket_signature: ticketSignature,
+      rejection_reason: null,
+    });
 
-    const updatedBooking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
     const origin = `${req.protocol}://${req.get('host')}`;
     const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(booking.booker_phone)}`;
 
@@ -582,7 +547,7 @@ app.post('/api/admin/bookings/:bookingId/approve', requireAdmin, async (req, res
       emailResult = { sent: false, reason: mailErr.message };
     }
 
-    logAudit({
+    await logAudit({
       bookingId,
       action: 'PAYMENT_APPROVED_TICKET_ISSUED',
       actor: req.adminUser,
@@ -604,11 +569,11 @@ app.post('/api/admin/bookings/:bookingId/approve', requireAdmin, async (req, res
 });
 
 // Owner rejects payment
-app.post('/api/admin/bookings/:bookingId/reject', requireAdmin, (req, res) => {
+app.post('/api/admin/bookings/:bookingId/reject', requireAdmin, async (req, res) => {
   const { bookingId } = req.params;
   const reason = String(req.body?.reason || 'UPI payment not received / UTR mismatch').trim().slice(0, 240);
 
-  const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+  const booking = await getBooking(bookingId);
   if (!booking) {
     return res.status(404).json({ error: 'Booking not found.' });
   }
@@ -618,16 +583,14 @@ app.post('/api/admin/bookings/:bookingId/reject', requireAdmin, (req, res) => {
     });
   }
 
-  db.prepare(`
-    UPDATE bookings
-    SET status = 'REJECTED',
-        verified_at = ?,
-        verified_by = ?,
-        rejection_reason = ?
-    WHERE id = ?
-  `).run(new Date().toISOString(), req.adminUser, reason, bookingId);
+  await updateBooking(bookingId, {
+    status: 'REJECTED',
+    verified_at: new Date().toISOString(),
+    verified_by: req.adminUser,
+    rejection_reason: reason,
+  });
 
-  logAudit({
+  await logAudit({
     bookingId,
     action: 'PAYMENT_REJECTED',
     actor: req.adminUser,
@@ -639,7 +602,7 @@ app.post('/api/admin/bookings/:bookingId/reject', requireAdmin, (req, res) => {
 });
 
 // Update Owner UPI ID & Name
-app.post('/api/admin/settings', requireAdmin, (req, res) => {
+app.post('/api/admin/settings', requireAdmin, async (req, res) => {
   const { ownerUpiId, ownerName } = req.body || {};
   const cleanUpi = String(ownerUpiId || '').trim();
   const cleanName = String(ownerName || '').trim();
@@ -651,10 +614,10 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
     return res.status(400).json({ error: 'Please enter a valid payee name.' });
   }
 
-  setSetting('owner_upi_id', cleanUpi);
-  setSetting('owner_name', cleanName);
+  await setSetting('owner_upi_id', cleanUpi);
+  await setSetting('owner_name', cleanName);
 
-  logAudit({
+  await logAudit({
     action: 'SETTINGS_UPDATED',
     actor: req.adminUser,
     details: `UPI: ${cleanUpi}, Name: ${cleanName}`,
@@ -665,11 +628,11 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
 });
 
 // Gate Entry QR Verification & Check-in
-app.post('/api/admin/verify-ticket', requireAdmin, (req, res) => {
+app.post('/api/admin/verify-ticket', requireAdmin, async (req, res) => {
   const { bookingId, signature, markCheckedIn } = req.body || {};
   const cleanId = String(bookingId || '').trim().toUpperCase();
 
-  const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(cleanId);
+  const booking = await getBooking(cleanId);
   if (!booking) {
     return res.status(404).json({ valid: false, error: 'Ticket ID not found.' });
   }
@@ -684,6 +647,9 @@ app.post('/api/admin/verify-ticket', requireAdmin, (req, res) => {
     return res.status(403).json({ valid: false, error: 'Invalid cryptographic ticket signature! Possible forgery.' });
   }
 
+  let checkedIn = Boolean(booking.checked_in);
+  let checkedInAt = booking.checked_in_at;
+
   if (markCheckedIn) {
     if (booking.checked_in) {
       return res.status(409).json({
@@ -694,15 +660,15 @@ app.post('/api/admin/verify-ticket', requireAdmin, (req, res) => {
       });
     }
     const now = new Date().toISOString();
-    db.prepare('UPDATE bookings SET checked_in = 1, checked_in_at = ? WHERE id = ?').run(now, booking.id);
-    logAudit({
+    await updateBooking(booking.id, { checked_in: 1, checked_in_at: now });
+    await logAudit({
       bookingId: booking.id,
       action: 'GATE_CHECKED_IN',
       actor: req.adminUser,
       ipAddress: getClientIp(req),
     });
-    booking.checked_in = 1;
-    booking.checked_in_at = now;
+    checkedIn = true;
+    checkedInAt = now;
   }
 
   res.json({
@@ -712,11 +678,15 @@ app.post('/api/admin/verify-ticket', requireAdmin, (req, res) => {
     bookerPhone: booking.booker_phone,
     totalGuests: booking.total_guests,
     items: JSON.parse(booking.items_json),
-    checkedIn: Boolean(booking.checked_in),
-    checkedInAt: booking.checked_in_at,
+    checkedIn,
+    checkedInAt,
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`🎉 Malgudi Events NY2027 Server running at http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`🎉 Malgudi Events NY2027 Server running at http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;
