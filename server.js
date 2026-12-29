@@ -604,39 +604,10 @@ app.post(
 async function isAuthorizedOwnerRequest(req) {
   const cookies = parseCookies(req.headers.cookie);
   const adminPayload = verifyToken(cookies.malgudi_admin_session);
-  if (adminPayload && adminPayload.role === 'owner') return true;
-  const phonePayload = verifyToken(cookies.malgudi_owner_phone_session);
-  if (phonePayload && phonePayload.role === 'owner_phone') return true;
-  return false;
+  return Boolean(adminPayload && adminPayload.role === 'owner');
 }
 
-// Verify registered Owner phone number to unlock screenshot & ticket generation
-app.post('/api/owner-verify-phone', adminLoginLimiter, async (req, res) => {
-  const entered = String(req.body?.phone || '').replace(/\D/g, '').slice(-10);
-  const registeredRaw = await getSetting('owner_whatsapp', process.env.OWNER_WHATSAPP || '917795803100');
-  const registered10 = String(registeredRaw).replace(/\D/g, '').slice(-10);
-
-  if (!entered || !safeEqual(entered, registered10)) {
-    return res.status(403).json({ error: 'Only the registered Owner phone number can view this screenshot.' });
-  }
-
-  const sessionToken = signToken({
-    role: 'owner_phone',
-    phone: registered10,
-    exp: Date.now() + 24 * 60 * 60 * 1000,
-  });
-
-  res.cookie('malgudi_owner_phone_session', sessionToken, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL),
-    maxAge: 24 * 60 * 60 * 1000,
-  });
-
-  res.json({ ok: true });
-});
-
-// Signed screenshot endpoint for Owner ONLY (requires Owner session or registered Owner phone verification)
+// Signed screenshot endpoint for Owner ONLY (requires Owner Portal login)
 app.get('/api/owner-screenshot', async (req, res) => {
   const token = String(req.query.token || '');
   const payload = verifyToken(token);
@@ -644,7 +615,7 @@ app.get('/api/owner-screenshot', async (req, res) => {
     return res.status(403).send('Invalid or expired token.');
   }
   if (!(await isAuthorizedOwnerRequest(req))) {
-    return res.status(403).send('Forbidden: Only the registered Owner phone can view payment screenshots.');
+    return res.status(403).send('Forbidden: Please sign in to the Owner Portal to view payment screenshots.');
   }
   const booking = await getBooking(payload.bookingId);
   if (!booking || !booking.screenshot_base64) {
@@ -655,7 +626,7 @@ app.get('/api/owner-screenshot', async (req, res) => {
   res.send(Buffer.from(booking.screenshot_base64, 'base64'));
 });
 
-// Owner WhatsApp Review Page: gated by registered Owner phone number -> shows immutable screenshot + Generate Ticket
+// Owner WhatsApp Review Page: requires Owner Portal Login -> shows screenshot + Generate / Disapprove buttons
 app.get('/api/owner-review', async (req, res) => {
   try {
     const token = String(req.query.token || '');
@@ -675,23 +646,24 @@ app.get('/api/owner-review', async (req, res) => {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Owner Verification Required • ${booking.id}</title>
+  <title>Owner Portal Security Check • ${booking.id}</title>
   <style>
     body { background:#0b0406; color:#fff8eb; font-family:system-ui,sans-serif; display:grid; place-items:center; min-height:100vh; margin:0; padding:16px; }
     .box { max-width:420px; width:100%; background:#1c0b10; border:2px solid #f5c542; border-radius:18px; padding:24px; text-align:center; }
-    input { width:100%; box-sizing:border-box; padding:12px; border-radius:10px; border:1px solid #d4af37; background:#0b0406; color:#fff; font-size:1rem; margin:12px 0; }
-    button { width:100%; background:linear-gradient(90deg,#c9971c,#f5c542); color:#1a070b; border:none; font-weight:800; padding:13px; border-radius:12px; font-size:1rem; cursor:pointer; }
+    input { width:100%; box-sizing:border-box; padding:12px; border-radius:10px; border:1px solid #d4af37; background:#0b0406; color:#fff; font-size:1rem; margin:8px 0; }
+    button { width:100%; background:linear-gradient(90deg,#c9971c,#f5c542); color:#1a070b; border:none; font-weight:800; padding:13px; border-radius:12px; font-size:1rem; cursor:pointer; margin-top:8px; }
     .err { color:#fca5a5; font-size:0.85rem; margin-top:10px; }
   </style>
 </head>
 <body>
   <div class="box">
-    <div style="font-size:2.2rem;">🔒</div>
-    <h2 style="color:#f5c542;margin:8px 0;">Owner Phone Verification</h2>
-    <p style="color:#d2bfa3;font-size:0.9rem;">Only the registered Owner phone number can view the payment screenshot &amp; generate the ticket for <strong>${booking.id}</strong>.</p>
+    <div style="font-size:2.2rem;">🔐</div>
+    <h2 style="color:#f5c542;margin:8px 0;">Owner Portal Security</h2>
+    <p style="color:#d2bfa3;font-size:0.9rem;">Sign in with your Owner Portal credentials to view the payment screenshot and approve or disapprove <strong>${booking.id}</strong>.</p>
     <form id="vf">
-      <input id="ph" type="tel" required maxlength="13" placeholder="Enter Registered Owner Mobile (10-digit)" />
-      <button type="submit">Unlock Screenshot &amp; Generate →</button>
+      <input id="un" type="text" required value="owner" placeholder="Owner Username" />
+      <input id="pw" type="password" required placeholder="Owner Password" />
+      <button type="submit">Unlock Owner Review →</button>
     </form>
     <div id="err" class="err"></div>
   </div>
@@ -700,13 +672,16 @@ app.get('/api/owner-review', async (req, res) => {
       e.preventDefault();
       const err = document.getElementById('err');
       err.textContent = '';
-      const r = await fetch('/api/owner-verify-phone', {
+      const r = await fetch('/api/admin/login', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ phone: document.getElementById('ph').value })
+        body: JSON.stringify({
+          username: document.getElementById('un').value.trim(),
+          password: document.getElementById('pw').value
+        })
       });
       const d = await r.json();
-      if (!r.ok) { err.textContent = d.error || 'Access denied'; return; }
+      if (!r.ok) { err.textContent = d.error || 'Invalid owner credentials'; return; }
       window.location.reload();
     });
   </script>
@@ -732,6 +707,7 @@ app.get('/api/owner-review', async (req, res) => {
     .ss { max-width:100%; max-height:360px; border-radius:12px; border:1px solid rgba(245,197,66,0.4); margin:12px 0; }
     .meta { text-align:left; background:rgba(0,0,0,0.35); padding:12px 14px; border-radius:12px; font-size:0.9rem; line-height:1.6; margin-bottom:14px; }
     .btn { display:block; background:linear-gradient(90deg,#c9971c,#f5c542); color:#1a070b; text-decoration:none; font-weight:800; padding:14px 20px; border-radius:12px; font-size:1rem; }
+    .btn-reject { display:block; width:100%; background:rgba(239,68,68,0.16); color:#fca5a5; border:1px solid #ef4444; font-weight:800; padding:12px 20px; border-radius:12px; font-size:0.95rem; margin-top:10px; cursor:pointer; }
   </style>
 </head>
 <body>
@@ -743,16 +719,77 @@ app.get('/api/owner-review', async (req, res) => {
       <div><strong>WhatsApp Mobile:</strong> +91 ${booking.booker_phone}</div>
       <div><strong>Passes:</strong> ${items}</div>
       <div><strong>Amount:</strong> <span style="color:#f5c542;font-weight:800;">₹${Number(booking.total_amount).toLocaleString('en-IN')}</span></div>
-      <div><strong>Status:</strong> ${booking.status}</div>
+      <div><strong>Status:</strong> <span id="st-txt">${booking.status}</span></div>
     </div>
     ${booking.screenshot_base64 ? `<img class="ss" src="${screenshotUrl}" alt="Buyer Payment Screenshot" />` : '<p style="color:#fca5a5;">No screenshot uploaded</p>'}
     <a class="btn" href="${approveActionUrl}">✅ Generate Ticket &amp; Send to Buyer WhatsApp</a>
+    <button type="button" id="disapprove-btn" class="btn-reject">❌ Disapprove / Reject Payment</button>
+    <div id="rej-msg" style="margin-top:10px;font-size:0.9rem;"></div>
   </div>
+  <script>
+    document.getElementById('disapprove-btn').addEventListener('click', async () => {
+      const reason = prompt('Reason for disapproving payment:', 'Payment not received / Invalid screenshot');
+      if (reason === null) return;
+      const r = await fetch('/api/owner-quick-reject', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: ${JSON.stringify(token)}, reason })
+      });
+      const d = await r.json();
+      const msgEl = document.getElementById('rej-msg');
+      if (!r.ok) { msgEl.style.color='#fca5a5'; msgEl.textContent = d.error || 'Could not disapprove'; return; }
+      document.getElementById('st-txt').textContent = 'REJECTED';
+      msgEl.style.color = '#fca5a5';
+      msgEl.innerHTML = '❌ Payment Disapproved. Ticket will NOT be issued. <a href="' + d.buyerWhatsappUrl + '" style="color:#f5c542;font-weight:700;">Notify Buyer on WhatsApp</a>';
+    });
+  </script>
 </body>
 </html>`);
   } catch (err) {
     console.error('Error in owner-review:', err);
     res.status(500).send('<h2>Could not load review page.</h2>');
+  }
+});
+
+// Owner Disapprove / Reject Payment from WhatsApp review page
+app.post('/api/owner-quick-reject', async (req, res) => {
+  try {
+    const token = String(req.body?.token || '');
+    const payload = verifyToken(token);
+    if (!payload || payload.purpose !== 'owner_quick_approve' || !payload.bookingId) {
+      return res.status(403).json({ error: 'Invalid or expired review token.' });
+    }
+    if (!(await isAuthorizedOwnerRequest(req))) {
+      return res.status(403).json({ error: 'Owner Portal login required.' });
+    }
+    const booking = await getBooking(payload.bookingId);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found.' });
+    }
+    const reason = String(req.body?.reason || 'Payment not received / Invalid screenshot').trim().slice(0, 240);
+    await updateBooking(booking.id, {
+      status: 'REJECTED',
+      verified_at: new Date().toISOString(),
+      verified_by: 'OWNER_DISAPPROVED',
+      rejection_reason: reason,
+    });
+    await logAudit({
+      bookingId: booking.id,
+      action: 'PAYMENT_DISAPPROVED',
+      actor: 'owner_portal',
+      details: reason,
+      ipAddress: getClientIp(req),
+    });
+
+    const buyerMsg = `❌ *Malgudi Events NY 2027 — Payment Not Verified*\nBooking ID: ${booking.id}\nReason: ${reason}\nPlease contact helpline 77958 03100 / 82771 65771.`;
+    res.json({
+      ok: true,
+      status: 'REJECTED',
+      buyerWhatsappUrl: buildWhatsAppUrl(booking.booker_phone, buyerMsg),
+    });
+  } catch (err) {
+    console.error('Error in owner-quick-reject:', err);
+    res.status(500).json({ error: 'Failed to disapprove booking.' });
   }
 });
 
