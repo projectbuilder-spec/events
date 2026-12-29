@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Event Poster &amp; Booking QR Scanner • Malgudi Events NY 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .poster-controls {
+      display: grid;
+      grid-template-columns: 1.5fr auto auto auto;
+      gap: 10px;
+      align-items: end;
+    }
+    @media (max-width: 780px) {
+      .poster-controls {
+        grid-template-columns: 1fr;
+      }
+    }
+    .poster-frame {
+      max-width: 720px;
+      margin: 0 auto;
+      border-radius: 24px;
+      overflow: hidden;
+      border: 3px solid var(--gold);
+      background: radial-gradient(circle at 80% 15%, rgba(245, 197, 66, 0.22), transparent 45%),
+                  radial-gradient(circle at 15% 85%, rgba(185, 28, 28, 0.45), transparent 50%),
+                  linear-gradient(155deg, #2d070e 0%, #140407 55%, #24080d 100%);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.7), 0 0 45px rgba(245, 197, 66, 0.18);
+      padding: 32px 28px;
+      position: relative;
+    }
+    .poster-header {
+      text-align: center;
+      border-bottom: 1px dashed rgba(245, 197, 66, 0.4);
+      padding-bottom: 20px;
+      margin-bottom: 22px;
+    }
+    .poster-kicker {
+      display: inline-block;
+      padding: 5px 16px;
+      border-radius: 999px;
+      background: rgba(245, 197, 66, 0.16);
+      border: 1px solid rgba(245, 197, 66, 0.45);
+      color: var(--gold);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+    .poster-title {
+      font-family: 'Cinzel', serif;
+      font-size: clamp(2rem, 4.5vw, 2.9rem);
+      line-height: 1.08;
+      background: linear-gradient(90deg, #ffffff 0%, #ffe699 50%, #f5c542 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 8px;
+    }
+    .poster-sub {
+      font-size: 1rem;
+      color: #ffe699;
+      font-weight: 600;
+    }
+    .poster-body {
+      display: grid;
+      grid-template-columns: 1.25fr 0.9fr;
+      gap: 22px;
+      align-items: start;
+    }
+    @media (max-width: 680px) {
+      .poster-body {
+        grid-template-columns: 1fr;
+      }
+    }
+    .poster-box {
+      background: rgba(0, 0, 0, 0.38);
+      border: 1px solid rgba(245, 197, 66, 0.3);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .poster-box-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 10px;
+    }
+    .poster-price-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.94rem;
+    }
+    .poster-price-row:last-child {
+      border-bottom: none;
+    }
+    .poster-qr-card {
+      background: #ffffff;
+      color: #1a070b;
+      border-radius: 18px;
+      padding: 18px 16px;
+      text-align: center;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      border: 2px solid var(--gold);
+    }
+    .poster-qr-card img {
+      width: 210px;
+      height: 210px;
+      display: block;
+      margin: 10px auto;
+    }
+    .poster-footer {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px dashed rgba(245, 197, 66, 0.4);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+    @media print {
+      .poster-frame {
+        box-shadow: none !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar no-print">
+      <div class="brand">
+        <div class="brand-badge">M27</div>
+        <div>
+          <div class="brand-title">MALGUDI EVENTS</div>
+          <div class="brand-sub">Official Event Poster &amp; Booking QR Studio</div>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a href="/" class="nav-btn">Book Passes</a>
+        <a href="/poster.html" class="nav-btn active">Event Poster &amp; QR</a>
+        <a href="/ticket.html" class="nav-btn">Track / Download Ticket</a>
+        <a href="/admin.html" class="nav-btn">Owner Portal</a>
+      </nav>
+    </header>
+
+    <section class="card no-print">
+      <h2 class="section-title">Event Poster &amp; Website Booking QR Scanner</h2>
+      <p class="section-sub">Customize the booking website URL encoded in the QR scanner, switch language, and download or print the poster.</p>
+      <div class="poster-controls">
+        <div>
+          <label class="form-label" for="booking-url-input">Website URL for QR Scanner</label>
+          <input class="form-input" id="booking-url-input" type="url" placeholder="https://your-site.vercel.app/" />
+        </div>
+        <button type="button" id="lang-toggle-btn" class="btn-outline">Switch to Kannada + English</button>
+        <button type="button" id="download-png-btn" class="btn-gold" style="width:auto;padding:11px 20px;">⬇ Download PNG Poster</button>
+        <button type="button" onclick="window.print()" class="btn-outline">🖨️ Print / PDF</button>
+      </div>
+    </section>
+
+    <article class="poster-frame" id="poster-frame">
+      <div class="poster-header">
+        <div class="poster-kicker" id="p-kicker">✨ MALGUDI EVENTS PRESENTS ✨</div>
+        <h1 class="poster-title" id="p-title">NEW YEAR CELEBRATION 2027</h1>
+        <div class="poster-sub" id="p-sub">New Beginnings, Beautiful Memories • Hidden Leaf, Shivamogga</div>
+        <div style="margin-top:8px;font-size:0.9rem;color:#fcd34d;font-weight:700;" id="p-date">
+          📅 December 31 • Starts 7:00 PM Onwards
+        </div>
+      </div>
+
+      <div class="poster-body">
+        <div>
+          <div class="poster-box">
+            <div class="poster-box-title" id="p-pricing-title">🎟️ Official Entry Passes</div>
+            <div class="poster-price-row"><span>Stag Entry</span><strong style="color:var(--gold);">₹1,499</strong></div>
+            <div class="poster-price-row"><span>Couple Pass (For Two)</span><strong style="color:var(--gold);">₹2,499</strong></div>
+            <div class="poster-price-row"><span>VIP Couple Pass (For Two)</span><strong style="color:var(--gold);">₹3,499</strong></div>
+            <div class="poster-price-row"><span>Kids Entry</span><strong style="color:var(--gold);">₹599</strong></div>
+            <div class="poster-price-row"><span>Group of 5 Pass</span><strong style="color:var(--gold);">₹6,499</strong></div>
+          </div>
+
+          <div class="poster-box" style="margin-bottom:0;">
+            <div class="poster-box-title" id="p-sched-title">🎉 Event Highlights &amp; Schedule</div>
+            <div style="font-size:0.86rem;color:#f5e6c8;display:grid;gap:6px;">
+              <div>🕖 <strong>7:00 PM:</strong> Grand Entry</div>
+              <div>💃 <strong>7:30 PM:</strong> Glam Ramp Walk (Sai Krupa Fashion Academy)</div>
+              <div>🎮 <strong>8:00 PM:</strong> Entertainment Games &amp; Live Dance</div>
+              <div>🍽️ <strong>8:30 PM+:</strong> Live Performances, DJ Night &amp; Delicious Food</div>
+              <div>🎆 <strong>11:59 PM:</strong> Grand New Year Countdown &amp; Welcome 2027!</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="poster-qr-card">
+          <div style="font-size:0.74rem;font-weight:800;letter-spacing:1.4px;color:#7a1118;text-transform:uppercase;">
+            Official Online Booking
+          </div>
+          <div style="font-size:1.15rem;font-weight:800;margin-top:2px;">Scan For Ticket Bookings</div>
+          <img id="poster-qr-img" src="" alt="Scan For Ticket Bookings QR Code" />
+          <div style="font-size:0.78rem;color:#4b3b30;font-weight:600;word-break:break-all;" id="poster-url-label"></div>
+          <div style="margin-top:10px;padding:6px 10px;border-radius:10px;background:#fef3c7;border:1px solid #d4af37;font-size:0.75rem;font-weight:700;color:#78350f;">
+            Instant UPI Pay • Verified E-Ticket
+          </div>
+        </div>
+      </div>
+
+      <div class="poster-footer">
+        <span>📍 Venue: <strong style="color:#fff;">Hidden Leaf, Shivamogga, Karnataka</strong></span>
+        <span>📞 Bookings: <strong style="color:var(--gold);">77958 03100 / 82771 65771</strong></span>
+        <span>📸 <strong style="color:#fff;">@malgudievents_official</strong></span>
+      </div>
+    </article>
+  </div>
+
+  <script>
+    (() => {
+      const urlInput = document.getElementById('booking-url-input');
+      const qrImg = document.getElementById('poster-qr-img');
+      const urlLabel = document.getElementById('poster-url-label');
+      const langBtn = document.getElementById('lang-toggle-btn');
+      let isKannada = false;
+
+      urlInput.value = `${window.location.origin}/`;
+
+      async function refreshQr() {
+        const target = urlInput.value.trim() || `${window.location.origin}/`;
+        const res = await fetch(`/api/poster-qr?url=${encodeURIComponent(target)}`);
+        const data = await res.json();
+        qrImg.src = data.qrDataUrl;
+        urlLabel.textContent = data.url;
+      }
+
+      let debounce;
+      urlInput.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(refreshQr, 300);
+      });
+
+      langBtn.addEventListener('click', () => {
+        isKannada = !isKannada;
+        if (isKannada) {
+          document.getElementById('p-kicker').textContent = '✨ ಮಾಲ್ಗುಡಿ ಇವೆಂಟ್ಸ್ ಅರ್ಪಿಸುವ ✨';
+          document.getElementById('p-title').textContent = 'ಹೊಸ ವರ್ಷದ ಸಂಭ್ರಮ 2027';
+          document.getElementById('p-sub').textContent = 'ಇದು ನೆನಪಿನ ಜೊತೆ ಹೊಸ ಹುರುಪು • ಹಿಡನ್ ಲೀಫ್, ಶಿವಮೊಗ್ಗ';
+          document.getElementById('p-date').textContent = '📅 ಡಿಸೆಂಬರ್ 31 • ಸಂಜೆ 7:00 ಗಂಟೆಗೆ ಪ್ರಾರಂಭ';
+          langBtn.textContent = 'Switch to English';
+        } else {
+          document.getElementById('p-kicker').textContent = '✨ MALGUDI EVENTS PRESENTS ✨';
+          document.getElementById('p-title').textContent = 'NEW YEAR CELEBRATION 2027';
+          document.getElementById('p-sub').textContent = 'New Beginnings, Beautiful Memories • Hidden Leaf, Shivamogga';
+          document.getElementById('p-date').textContent = '📅 December 31 • Starts 7:00 PM Onwards';
+          langBtn.textContent = 'Switch to Kannada + English';
+        }
+      });
+
+      // High-res PNG Poster Download (1080x1350)
+      document.getElementById('download-png-btn').addEventListener('click', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1080;
+        canvas.height = 1350;
+        const ctx = canvas.getContext('2d');
+
+        // Background gradient
+        const grad = ctx.createLinearGradient(0, 0, 1080, 1350);
+        grad.addColorStop(0, '#3a0811');
+        grad.addColorStop(0.55, '#140407');
+        grad.addColorStop(1, '#2a080f');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 1080, 1350);
+
+        // Gold border
+        ctx.strokeStyle = '#f5c542';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(24, 24, 1032, 1302);
+
+        // Header
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f5c542';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('MALGUDI EVENTS PRESENTS', 540, 105);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 62px serif';
+        ctx.fillText('NEW YEAR CELEBRATION 2027', 540, 185);
+
+        ctx.fillStyle = '#ffe699';
+        ctx.font = '600 30px sans-serif';
+        ctx.fillText('Hidden Leaf, Shivamogga • Dec 31 • 7:00 PM Onwards', 540, 240);
+
+        // Divider
+        ctx.strokeStyle = 'rgba(245, 197, 66, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(80, 280);
+        ctx.lineTo(1000, 280);
+        ctx.stroke();
+
+        // Passes section
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#f5c542';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.fillText('OFFICIAL ENTRY PASSES', 80, 340);
+
+        const passes = [
+          ['Stag Entry', '₹1,499'],
+          ['Couple Pass (For Two)', '₹2,499'],
+          ['VIP Couple Pass (For Two)', '₹3,499'],
+          ['Kids Entry', '₹599'],
+          ['Group of 5 Pass', '₹6,499'],
+        ];
+        let y = 400;
+        for (const [name, price] of passes) {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '600 28px sans-serif';
+          ctx.fillText(name, 80, y);
+          ctx.fillStyle = '#f5c542';
+          ctx.font = 'bold 30px sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(price, 600, y);
+          ctx.textAlign = 'left';
+          y += 56;
+        }
+
+        // Highlights
+        ctx.fillStyle = '#f5c542';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.fillText('EVENT SCHEDULE', 80, 725);
+        const sched = [
+          '7:00 PM — Grand Entry',
+          '7:30 PM — Glam Ramp Walk (Sai Krupa)',
+          '8:00 PM — Games & Live Dance',
+          '8:30 PM+ — Live Show, DJ Night & Food',
+          '11:59 PM — Grand Countdown to 2027!',
+        ];
+        y = 780;
+        ctx.fillStyle = '#f5e6c8';
+        ctx.font = '500 25px sans-serif';
+        for (const line of sched) {
+          ctx.fillText(line, 80, y);
+          y += 48;
+        }
+
+        // QR Card on right
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(650, 330, 350, 470);
+        ctx.strokeStyle = '#f5c542';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(650, 330, 350, 470);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#7a1118';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.fillText('OFFICIAL BOOKING', 825, 375);
+        ctx.fillStyle = '#1a070b';
+        ctx.font = 'bold 26px sans-serif';
+        ctx.fillText('Scan For Tickets', 825, 412);
+
+        const img = new Image();
+        img.src = qrImg.src;
+        await new Promise((r) => (img.onload = r));
+        ctx.drawImage(img, 685, 435, 280, 280);
+
+        ctx.fillStyle = '#4b3b30';
+        ctx.font = '600 16px sans-serif';
+        ctx.fillText(urlLabel.textContent.slice(0, 38), 825, 755);
+
+        // Footer
+        ctx.fillStyle = '#f5c542';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.fillText('Bookings & Info: 77958 03100 / 82771 65771', 540, 1180);
+        ctx.fillStyle = '#d2bfa3';
+        ctx.font = '500 24px sans-serif';
+        ctx.fillText('Instagram: @malgudievents_official • Hidden Leaf, Shivamogga', 540, 1235);
+
+        const a = document.createElement('a');
+        a.download = 'Malgudi-NewYear-2027-Poster.png';
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+      });
+
+      refreshQr();
+    })();
+  </script>
+</body>
+</html>

@@ -180,6 +180,27 @@ app.get('/api/event-info', (req, res) => {
   });
 });
 
+// Generate scannable QR code for the Event Booking Poster
+app.get('/api/poster-qr', async (req, res) => {
+  try {
+    const rawUrl = String(req.query.url || '').trim();
+    const targetUrl =
+      rawUrl && /^https?:\/\/.+/i.test(rawUrl)
+        ? rawUrl
+        : `${req.protocol}://${req.get('host')}/`;
+
+    const qrDataUrl = await QRCode.toDataURL(targetUrl, {
+      width: 420,
+      margin: 2,
+      color: { dark: '#1a070b', light: '#ffffff' },
+    });
+    res.json({ url: targetUrl, qrDataUrl });
+  } catch (err) {
+    console.error('Error generating poster QR:', err);
+    res.status(500).json({ error: 'Could not generate poster QR code.' });
+  }
+});
+
 // Step 1: Initialize booking & lock exact UPI payment amount
 app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
   try {
