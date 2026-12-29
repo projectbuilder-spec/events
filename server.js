@@ -244,7 +244,7 @@ async function sendWhatsAppCloudIfConfigured(phone, message) {
   return { sent: true, mode: 'cloud_api' };
 }
 
-function buildUpiUri(upiId, ownerName, amount, bookingId) {
+function buildUpiUri(upiId, ownerName, amount, bookingId, scheme = 'upi://pay') {
   const params = new URLSearchParams({
     pa: upiId,
     pn: ownerName,
@@ -253,7 +253,16 @@ function buildUpiUri(upiId, ownerName, amount, bookingId) {
     tr: bookingId,
     tn: `MalgudiNY2027 ${bookingId}`,
   });
-  return `upi://pay?${params.toString()}`;
+  return `${scheme}?${params.toString()}`;
+}
+
+function buildAllUpiLinks(upiId, ownerName, amount, bookingId) {
+  return {
+    upiUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'upi://pay'),
+    gpayUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'tez://upi/pay'),
+    phonepeUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'phonepe://pay'),
+    paytmUri: buildUpiUri(upiId, ownerName, amount, bookingId, 'paytmmp://pay'),
+  };
 }
 
 function requireAdmin(req, res, next) {
@@ -390,7 +399,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
 
     const bookingId = generateBookingId();
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+    const expiresAt = new Date(now.getTime() + 5 * 60 * 1000); // 5-minute payment window
 
     await createBooking({
       id: bookingId,
@@ -421,8 +430,8 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
 
     const ownerUpiId = await getSetting('owner_upi_id', process.env.OWNER_UPI_ID || 'mamathadhatri@ybl');
     const ownerName = await getSetting('owner_name', process.env.OWNER_NAME || 'Malgudi Events');
-    const upiUri = buildUpiUri(ownerUpiId, ownerName, totalAmount, bookingId);
-    const upiQrDataUrl = await QRCode.toDataURL(upiUri, {
+    const upiLinks = buildAllUpiLinks(ownerUpiId, ownerName, totalAmount, bookingId);
+    const upiQrDataUrl = await QRCode.toDataURL(upiLinks.upiUri, {
       width: 280,
       margin: 2,
       color: { dark: '#1a0a0e', light: '#ffffff' },
@@ -453,7 +462,7 @@ app.post('/api/bookings/init', bookingInitLimiter, async (req, res) => {
       upi: {
         upiId: ownerUpiId,
         ownerName,
-        upiUri,
+        ...upiLinks,
         qrDataUrl: upiQrDataUrl,
       },
     });
@@ -487,7 +496,7 @@ app.post(
       }
       if (new Date() > new Date(booking.expires_at)) {
         await updateBooking(bookingId, { status: 'EXPIRED' });
-        return res.status(410).json({ error: 'Payment window expired (15 mins). Please start a new booking.' });
+        return res.status(410).json({ error: 'Payment window expired (5 mins). Please start a new booking.' });
       }
 
       const cleanUtr = String(utrNumber || '').trim().toUpperCase();

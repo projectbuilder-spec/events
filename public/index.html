@@ -134,7 +134,7 @@
           <h2 class="section-title" style="margin-bottom:2px;">3. Complete UPI Payment &amp; Upload Screenshot</h2>
           <p style="font-size:0.88rem; color:var(--text-muted);">
             Booking ID: <strong id="pay-booking-id" style="color:var(--gold);"></strong> •
-            Payment Window: <strong id="pay-timer" style="color:#fcd34d;">15:00</strong>
+            5-Min Payment Window: <strong id="pay-timer" style="color:#fcd34d;">05:00</strong>
           </p>
         </div>
         <span class="status-pill status-PAYMENT_INITIATED">Payment Initialized</span>
@@ -152,10 +152,18 @@
             <span id="pay-upi-id">mamathadhatri@ybl</span>
             <button type="button" id="copy-upi-btn" style="border:none;background:#1a070b;color:#f5c542;padding:3px 8px;border-radius:6px;cursor:pointer;font-size:0.75rem;font-weight:700;">Copy</button>
           </div>
-          <div style="margin-top:14px;">
-            <a id="upi-deep-link" href="#" class="btn-gold" style="display:inline-block;text-decoration:none;padding:10px 16px;font-size:0.9rem;">
-              Open UPI App (GPay / PhonePe / Paytm)
+          <div style="margin-top:14px; display:grid; gap:8px;">
+            <a id="upi-deep-link" href="#" class="btn-gold" style="display:block;text-decoration:none;padding:10px 14px;font-size:0.9rem;">
+              ⚡ Auto-Open Default UPI App (Amount Pre-filled)
             </a>
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
+              <a id="upi-gpay-link" href="#" style="text-decoration:none;background:#1a73e8;color:#fff;padding:8px 6px;border-radius:10px;font-weight:700;font-size:0.78rem;">GPay</a>
+              <a id="upi-phonepe-link" href="#" style="text-decoration:none;background:#5f259f;color:#fff;padding:8px 6px;border-radius:10px;font-weight:700;font-size:0.78rem;">PhonePe</a>
+              <a id="upi-paytm-link" href="#" style="text-decoration:none;background:#00baf2;color:#fff;padding:8px 6px;border-radius:10px;font-weight:700;font-size:0.78rem;">Paytm</a>
+            </div>
+            <div id="auto-open-hint" style="font-size:0.75rem; color:#4b3b30;">
+              Amount &amp; UPI ID auto-fill in your app — just tap Pay!
+            </div>
           </div>
         </div>
 

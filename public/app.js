@@ -237,10 +237,22 @@
       document.getElementById('pay-owner-name').textContent = data.upi.ownerName;
       document.getElementById('pay-upi-id').textContent = data.upi.upiId;
       document.getElementById('upi-deep-link').href = data.upi.upiUri;
+      document.getElementById('upi-gpay-link').href = data.upi.gpayUri;
+      document.getElementById('upi-phonepe-link').href = data.upi.phonepeUri;
+      document.getElementById('upi-paytm-link').href = data.upi.paytmUri;
 
       document.getElementById('step-select').classList.add('hidden');
       document.getElementById('step-payment').classList.remove('hidden');
       startPaymentTimer(new Date(data.expiresAt).getTime());
+
+      // Auto-open UPI payment app on mobile devices with amount pre-filled
+      if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+        document.getElementById('auto-open-hint').textContent =
+          'Opening your UPI app with ₹' + data.totalAmount.toLocaleString('en-IN') + ' pre-filled...';
+        setTimeout(() => {
+          window.location.href = data.upi.upiUri;
+        }, 600);
+      }
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
