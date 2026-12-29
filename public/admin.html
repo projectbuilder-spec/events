@@ -254,7 +254,7 @@
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="nav-btn filter-btn active" data-status="ALL">All</button>
             <button class="nav-btn filter-btn" data-status="PENDING_VERIFICATION">Pending</button>
-            <button class="nav-btn filter-btn" data-status="APPROVED">Approved</button>
+            <button class="nav-btn filter-btn" data-status="CONFIRMED">Confirmed</button>
             <button class="nav-btn filter-btn" data-status="REJECTED">Rejected</button>
           </div>
         </div>
@@ -382,7 +382,7 @@
                      <button type="button" class="btn-gold approve-btn" data-id="${b.id}" style="width:auto;padding:6px 12px;font-size:0.78rem;">Verify &amp; Issue Ticket</button>
                      <button type="button" class="btn-outline reject-btn" data-id="${b.id}" style="padding:6px 10px;font-size:0.78rem;border-color:#ef4444;color:#fca5a5;">Reject</button>
                    </div>`
-                : b.status === 'APPROVED'
+                : (b.status === 'CONFIRMED' || b.status === 'APPROVED')
                 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
                      <a href="${b.ticketUrl}" target="_blank" class="btn-outline" style="padding:5px 10px;font-size:0.75rem;">Open E-Ticket</a>
                      ${b.whatsappUrl ? `<a href="${b.whatsappUrl}" target="_blank" class="btn-gold" style="width:auto;padding:5px 10px;font-size:0.75rem;text-decoration:none;">📲 WhatsApp</a>` : ''}

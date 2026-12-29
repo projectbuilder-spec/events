@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payment Failed • Malgudi Events NY 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">M27</div>
+        <div>
+          <div class="brand-title">MALGUDI EVENTS</div>
+          <div class="brand-sub">Payment Status • New Year 2027</div>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a href="/" class="nav-btn">Book Passes</a>
+        <a href="/ticket.html" class="nav-btn">Track Ticket</a>
+      </nav>
+    </header>
+
+    <section class="card" style="max-width:560px;margin:40px auto;text-align:center;padding:36px 24px;">
+      <div style="font-size:3rem;margin-bottom:10px;">❌</div>
+      <span class="status-pill status-REJECTED" style="margin-bottom:14px;">Payment Failed</span>
+      <h2 class="section-title" style="font-size:1.55rem;">Payment Was Not Completed</h2>
+      <p id="fail-reason" style="color:var(--text-muted);margin:10px auto 22px;">
+        Your payment could not be processed. No ticket has been issued.
+      </p>
+      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+        <a href="/" class="btn-gold" style="width:auto;padding:12px 28px;text-decoration:none;">Try Payment Again →</a>
+        <a href="/ticket.html" class="btn-outline">Check Booking Status</a>
+      </div>
+    </section>
+  </div>
+  <script>
+    const p = new URLSearchParams(window.location.search);
+    const reason = p.get('reason');
+    const id = p.get('id');
+    if (reason || id) {
+      document.getElementById('fail-reason').textContent =
+        `${id ? 'Booking ' + id + ': ' : ''}${reason || 'Transaction failed or cancelled.'} Please try again or contact 77958 03100.`;
+    }
+  </script>
+</body>
+</html>

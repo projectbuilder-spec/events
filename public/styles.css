@@ -568,7 +568,8 @@ body {
   color: #fcd34d;
   border: 1px solid rgba(245, 158, 11, 0.45);
 }
-.status-APPROVED {
+.status-APPROVED,
+.status-CONFIRMED {
   background: rgba(34, 197, 94, 0.16);
   color: #86efac;
   border: 1px solid rgba(34, 197, 94, 0.45);

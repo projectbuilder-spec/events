@@ -57,8 +57,11 @@
       <div class="no-print" style="text-align:center; margin-bottom:18px;">
         <span class="status-pill status-APPROVED" style="margin-bottom:10px;">✓ Payment Verified • Official Soft-Copy Issued</span>
         <div style="margin-top:10px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-          <button type="button" onclick="window.print()" class="btn-gold" style="width:auto; padding:12px 24px;">
-            🖨️ Print / Save Soft-Copy Ticket (PDF)
+          <a id="t-pdf-btn" href="#" class="btn-gold" style="width:auto; padding:12px 24px; text-decoration:none;">
+            ⬇ Download PDF Ticket
+          </a>
+          <button type="button" onclick="window.print()" class="btn-outline">
+            🖨️ Print
           </button>
           <a id="t-wa-btn" href="#" target="_blank" class="btn-outline" style="padding:12px 22px; border-color:#22c55e; color:#86efac;">
             📲 Send Ticket &amp; Details on WhatsApp
@@ -137,7 +140,7 @@
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Booking not found.');
 
-          if (data.status === 'APPROVED') {
+          if (data.status === 'CONFIRMED' || data.status === 'APPROVED') {
             if (pollTimer) clearInterval(pollTimer);
             statusCard.classList.add('hidden');
             renderTicket(data);
@@ -187,6 +190,7 @@
         document.getElementById('t-utr').textContent = data.utrNumber || 'UPI Screenshot Verified';
         document.getElementById('t-amount').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
         document.getElementById('t-qr').src = data.ticketQrDataUrl;
+        document.getElementById('t-pdf-btn').href = data.pdfUrl || `/api/bookings/${encodeURIComponent(data.bookingId)}/pdf?phone=${encodeURIComponent(data.bookerPhone)}`;
         if (data.whatsappUrl) {
           document.getElementById('t-wa-btn').href = data.whatsappUrl;
         }

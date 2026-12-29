@@ -121,159 +121,29 @@
 
           <div class="security-badge">
             <span>🔒</span>
-            <span>256-bit HMAC-secured session • Server-locked pricing • Owner UPI verification before ticket issuance</span>
+            <span>Secured by Razorpay • UPI (PhonePe / GPay / Paytm), Cards &amp; NetBanking • Instant PDF &amp; QR Ticket</span>
           </div>
         </form>
       </div>
     </section>
 
-    <!-- STEP 2: UPI PAYMENT INITIALIZED + SCREENSHOT & UTR UPLOAD -->
-    <section id="step-payment" class="card hidden">
-      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:18px;">
-        <div>
-          <h2 class="section-title" style="margin-bottom:2px;">3. Complete UPI Payment &amp; Upload Screenshot</h2>
-          <p style="font-size:0.88rem; color:var(--text-muted);">
-            Booking ID: <strong id="pay-booking-id" style="color:var(--gold);"></strong> •
-            5-Min Payment Window: <strong id="pay-timer" style="color:#fcd34d;">05:00</strong>
-          </p>
-        </div>
-        <span class="status-pill status-PAYMENT_INITIATED">Payment Initialized</span>
-      </div>
-
-      <div class="upi-gateway-grid">
-        <div class="qr-panel">
-          <div style="font-size:0.78rem; font-weight:800; letter-spacing:1.2px; color:#7a1118; text-transform:uppercase;">
-            Scan &amp; Pay Exact Amount
-          </div>
-          <div style="font-size:1.9rem; font-weight:800; color:#1a070b; margin-top:4px;" id="pay-amount-display">₹0</div>
-          <img id="pay-qr-img" src="" alt="UPI Payment QR Code" />
-          <div style="font-size:0.82rem; color:#4b3b30;">Payee: <strong id="pay-owner-name">Malgudi Events</strong></div>
-          <div class="upi-id-pill">
-            <span id="pay-upi-id">mamathadhatri@ybl</span>
-            <button type="button" id="copy-upi-btn" style="border:none;background:#1a070b;color:#f5c542;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:0.78rem;font-weight:700;">Copy UPI ID</button>
-          </div>
-          <div style="margin-top:14px;">
-            <a id="download-qr-btn" href="#" download="Malgudi-UPI-QR.png" class="btn-gold" style="display:block;text-decoration:none;padding:11px 14px;font-size:0.9rem;">
-              📲 Save QR to Phone
-            </a>
-          </div>
-        </div>
-
-        <div>
-          <div id="razorpay-box" class="alert" style="background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.4);color:#bbf7d0;margin-bottom:16px;">
-            <div style="font-weight:800;margin-bottom:6px;">⚡ Instant Online Payment (Razorpay)</div>
-            <div style="font-size:0.85rem;margin-bottom:10px;color:#d1fae5;">Pay via UPI, PhonePe, GPay, Cards, or NetBanking and get your E-Ticket immediately!</div>
-            <button type="button" id="razorpay-pay-btn" class="btn-gold" style="background:linear-gradient(90deg,#16a34a,#22c55e);color:#fff;">
-              💳 Pay Now with Razorpay
-            </button>
-          </div>
-
-          <form id="proof-form">
-            <div class="alert" style="background:rgba(245,197,66,0.1);border:1px solid rgba(245,197,66,0.35);color:#ffe699;">
-              <strong>Instant E-Ticket:</strong> After paying to <strong>mamathadhatri@ybl</strong>, upload your payment screenshot below. Your New Year 2027 E-Ticket will unlock immediately and be sent to your WhatsApp &amp; Email!
-            </div>
-
-            <div class="form-group">
-              <label class="form-label">Upload or Paste Payment Screenshot (PNG / JPG / WebP, max 3MB) *</label>
-              <label class="upload-dropzone" for="screenshotInput" style="display:block;">
-                <input id="screenshotInput" name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" required style="display:none;" />
-                <div style="font-size:1.4rem; margin-bottom:4px;">📸</div>
-                <div style="font-weight:700; color:var(--gold);" id="upload-label">Click to select or Paste (Ctrl+V) payment screenshot</div>
-                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">Sent to Owner WhatsApp • Owner verifies screenshot &amp; generates your E-Ticket</div>
-                <img id="screenshot-preview" class="preview-img hidden" alt="Screenshot Preview" />
-              </label>
-            </div>
-
-            <button type="submit" id="submit-proof-btn" class="btn-gold">
-              Payment Done • Notify Owner on WhatsApp ✓
-            </button>
-          </form>
-        </div>
-      </div>
-    </section>
-
-    <!-- STEP 3: SENT TO OWNER WHATSAPP FOR 1-CLICK APPROVAL -->
-    <section id="step-pending" class="card hidden" style="text-align:center; padding: 36px 24px;">
-      <div style="font-size:3rem; margin-bottom:10px;">⏳</div>
-      <span class="status-pill status-PENDING_VERIFICATION" style="margin-bottom:14px;">Sent to Owner WhatsApp</span>
-      <h2 class="section-title" style="font-size:1.6rem;">Payment Submitted!</h2>
-      <p style="max-width:600px; margin:10px auto 18px; color:var(--text-muted);">
-        Booking ID: <strong id="pending-booking-id" style="color:var(--gold);"></strong>.
-        Your payment details have been sent to the Owner's WhatsApp. As soon as the owner taps the 1-click confirm link, your E-Ticket will be sent to you automatically!
+    <!-- STEP 2: RAZORPAY CHECKOUT LAUNCHPAD (ONLY RAZORPAY) -->
+    <section id="step-payment" class="card hidden" style="max-width: 560px; margin: 0 auto 24px; text-align:center;">
+      <span class="status-pill status-PAYMENT_INITIATED" style="margin-bottom:12px;">Razorpay Checkout Ready</span>
+      <h2 class="section-title">Complete Payment via Razorpay</h2>
+      <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:18px;">
+        Booking ID: <strong id="pay-booking-id" style="color:var(--gold);"></strong> •
+        Amount: <strong id="pay-amount-display" style="color:#86efac;">₹0</strong> •
+        Window: <strong id="pay-timer" style="color:#fcd34d;">05:00</strong>
       </p>
-      <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-        <a id="pending-wa-link" href="#" target="_blank" class="btn-gold" style="width:auto; padding:12px 26px; text-decoration:none;">
-          📲 Send Payment Done to Owner WhatsApp
-        </a>
-        <a id="track-ticket-link" href="/ticket.html" class="btn-outline">
-          Track / Download E-Ticket →
-        </a>
-        <button type="button" onclick="window.location.reload()" class="btn-outline">Book Another Pass</button>
-      </div>
-    </section>
 
-    <!-- STEP 4: INSTANT VERIFIED E-TICKET (SHOWN IMMEDIATELY AFTER RAZORPAY PAYMENT) -->
-    <section id="step-ticket-issued" class="hidden">
-      <div class="alert alert-success" style="text-align:center; margin-bottom:18px;">
-        <strong>🎉 Payment Successful!</strong> Your New Year 2027 E-Ticket is unlocked below and opening in WhatsApp!
+      <div class="alert" style="background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.4);color:#bbf7d0;margin-bottom:18px;">
+        Supports <strong>UPI (PhonePe, Google Pay, Paytm)</strong>, Credit/Debit Cards &amp; NetBanking. Your PDF &amp; QR E-Ticket unlocks immediately after payment!
       </div>
 
-      <article class="vip-ticket">
-        <div class="vip-ticket-header">
-          <div style="font-size:0.78rem; letter-spacing:2.5px; text-transform:uppercase; color:#fff3cd; font-weight:700;">
-            Malgudi Events Presents
-          </div>
-          <h1 style="font-family:'Cinzel',serif; font-size:2rem; color:#ffffff; margin:4px 0;">
-            ✨ NEW YEAR CELEBRATION 2027 ✨
-          </h1>
-          <div style="font-size:0.92rem; color:#ffe699;">
-            Hidden Leaf, Shivamogga, Karnataka • December 31 • 7:00 PM Onwards
-          </div>
-        </div>
-
-        <div class="vip-ticket-body">
-          <div>
-            <div style="margin-bottom:14px;">
-              <div style="font-size:0.72rem; text-transform:uppercase; letter-spacing:1.5px; color:var(--gold);">Pass Holder</div>
-              <div id="it-name" style="font-size:1.35rem; font-weight:800; color:#ffffff;"></div>
-              <div id="it-phone" style="font-size:0.85rem; color:var(--text-muted);"></div>
-            </div>
-
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px;">
-              <div style="background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:10px; border:1px solid rgba(212,175,55,0.25);">
-                <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase;">Booking ID</div>
-                <div id="it-id" style="font-weight:800; color:var(--gold); font-size:1rem;"></div>
-              </div>
-              <div style="background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:10px; border:1px solid rgba(212,175,55,0.25);">
-                <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase;">Admits</div>
-                <div id="it-guests" style="font-weight:800; color:#ffffff; font-size:1rem;"></div>
-              </div>
-            </div>
-
-            <div id="it-items" style="margin-bottom:14px;"></div>
-
-            <div style="font-size:0.82rem; color:var(--text-muted); border-top:1px dashed rgba(212,175,55,0.3); padding-top:10px;">
-              <div>Payment ID: <strong id="it-payid" style="color:var(--gold);"></strong></div>
-              <div>Total Paid: <strong id="it-amount" style="color:#86efac;"></strong></div>
-            </div>
-          </div>
-
-          <div class="vip-qr-box">
-            <img id="it-qr" src="" alt="Verified Gate Entry QR" />
-            <div style="font-weight:800; font-size:0.85rem; letter-spacing:1px;">GATE ENTRY QR</div>
-            <div style="font-size:0.72rem; color:#57473c; margin-top:2px;">Verified Official E-Ticket</div>
-          </div>
-        </div>
-      </article>
-
-      <div class="no-print" style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:20px;">
-        <a id="it-wa-btn" href="#" target="_blank" class="btn-gold" style="width:auto; padding:12px 26px; text-decoration:none; background:linear-gradient(90deg,#16a34a,#22c55e); color:#fff;">
-          📲 Receive Ticket on WhatsApp
-        </a>
-        <button type="button" onclick="window.print()" class="btn-outline">🖨️ Print / Save PDF</button>
-        <a id="it-full-link" href="/ticket.html" class="btn-outline">Open Full Ticket Page →</a>
-        <button type="button" onclick="window.location.reload()" class="btn-outline">Book Another Pass</button>
-      </div>
+      <button type="button" id="razorpay-pay-btn" class="btn-gold" style="background:linear-gradient(90deg,#16a34a,#22c55e);color:#fff;font-size:1.05rem;">
+        💳 Pay Now with Razorpay
+      </button>
     </section>
   </div>
 

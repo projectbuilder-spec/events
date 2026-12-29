@@ -100,6 +100,9 @@ async function updateBooking(bookingId, patch) {
     if (patch.utr_number) {
       await kvCommand(['SET', `utr:${patch.utr_number}`, bookingId]);
     }
+    if (patch.razorpay_payment_id) {
+      await kvCommand(['SET', `rzp_pay:${patch.razorpay_payment_id}`, bookingId]);
+    }
     return updated;
   }
   const store = loadLocalStore();
@@ -107,8 +110,21 @@ async function updateBooking(bookingId, patch) {
   if (patch.utr_number) {
     store.utrIndex[patch.utr_number] = bookingId;
   }
+  if (patch.razorpay_payment_id) {
+    store.rzpPayIndex = store.rzpPayIndex || {};
+    store.rzpPayIndex[patch.razorpay_payment_id] = bookingId;
+  }
   saveLocalStore(store);
   return updated;
+}
+
+async function findBookingIdByPaymentId(paymentId) {
+  if (!paymentId) return null;
+  if (USE_KV) {
+    return await kvCommand(['GET', `rzp_pay:${paymentId}`]);
+  }
+  const store = loadLocalStore();
+  return (store.rzpPayIndex && store.rzpPayIndex[paymentId]) || null;
 }
 
 async function findBookingIdByUtr(utrNumber) {
@@ -137,7 +153,11 @@ async function listBookings(statusFilter = 'ALL') {
     );
   }
   if (statusFilter && statusFilter !== 'ALL') {
-    rows = rows.filter((r) => r.status === statusFilter);
+    if (statusFilter === 'CONFIRMED') {
+      rows = rows.filter((r) => r.status === 'CONFIRMED' || r.status === 'APPROVED');
+    } else {
+      rows = rows.filter((r) => r.status === statusFilter);
+    }
   }
   return rows;
 }
@@ -151,9 +171,9 @@ async function getStats() {
   let confirmedGuests = 0;
 
   for (const b of all) {
-    if (b.status === 'PENDING_VERIFICATION') pendingCount++;
+    if (b.status === 'PENDING_VERIFICATION' || b.status === 'PAYMENT_INITIATED') pendingCount++;
     if (b.status === 'REJECTED') rejectedCount++;
-    if (b.status === 'APPROVED') {
+    if (b.status === 'APPROVED' || b.status === 'CONFIRMED') {
       approvedCount++;
       verifiedRevenue += Number(b.total_amount || 0);
       confirmedGuests += Number(b.total_guests || 0);
@@ -282,6 +302,7 @@ module.exports = {
   getBooking,
   updateBooking,
   findBookingIdByUtr,
+  findBookingIdByPaymentId,
   listBookings,
   getStats,
   logAudit,

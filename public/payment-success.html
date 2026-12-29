@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payment Confirmed • Your E-Ticket | Malgudi Events NY 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar no-print">
+      <div class="brand">
+        <div class="brand-badge">M27</div>
+        <div>
+          <div class="brand-title">MALGUDI EVENTS</div>
+          <div class="brand-sub">Payment Confirmed • New Year 2027</div>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a href="/" class="nav-btn">Book Passes</a>
+        <a href="/poster.html" class="nav-btn">Event Poster &amp; QR</a>
+        <a href="/ticket.html" class="nav-btn active">My E-Ticket</a>
+      </nav>
+    </header>
+
+    <div id="loading-box" class="card" style="text-align:center;max-width:600px;margin:30px auto;">
+      <h2 class="section-title">Loading Your Confirmed E-Ticket...</h2>
+    </div>
+
+    <div id="err-box" class="alert alert-error hidden" style="max-width:600px;margin:20px auto;"></div>
+
+    <section id="ticket-wrap" class="hidden">
+      <div class="alert alert-success no-print" style="max-width:720px;margin:0 auto 18px;text-align:center;">
+        <strong>🎉 Payment Confirmed!</strong> Your New Year 2027 QR &amp; PDF E-Ticket is ready.
+      </div>
+
+      <article class="vip-ticket">
+        <div class="vip-ticket-header">
+          <div style="font-size:0.78rem;letter-spacing:2.5px;text-transform:uppercase;color:#fff3cd;font-weight:700;">Malgudi Events Presents</div>
+          <h1 style="font-family:'Cinzel',serif;font-size:2rem;color:#ffffff;margin:4px 0;">✨ NEW YEAR CELEBRATION 2027 ✨</h1>
+          <div style="font-size:0.92rem;color:#ffe699;">Hidden Leaf, Shivamogga, Karnataka • December 31 • 7:00 PM Onwards</div>
+        </div>
+
+        <div class="vip-ticket-body">
+          <div>
+            <div style="margin-bottom:14px;">
+              <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:1.5px;color:var(--gold);">Pass Holder</div>
+              <div id="s-name" style="font-size:1.35rem;font-weight:800;color:#ffffff;"></div>
+              <div id="s-phone" style="font-size:0.85rem;color:var(--text-muted);"></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+              <div style="background:rgba(255,255,255,0.04);padding:10px 12px;border-radius:10px;border:1px solid rgba(212,175,55,0.25);">
+                <div style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;">Booking ID</div>
+                <div id="s-id" style="font-weight:800;color:var(--gold);font-size:1rem;"></div>
+              </div>
+              <div style="background:rgba(255,255,255,0.04);padding:10px 12px;border-radius:10px;border:1px solid rgba(212,175,55,0.25);">
+                <div style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;">Admits</div>
+                <div id="s-guests" style="font-weight:800;color:#ffffff;font-size:1rem;"></div>
+              </div>
+            </div>
+            <div id="s-items" style="margin-bottom:14px;"></div>
+            <div style="font-size:0.82rem;color:var(--text-muted);border-top:1px dashed rgba(212,175,55,0.3);padding-top:10px;">
+              <div>Status: <strong style="color:#86efac;">CONFIRMED</strong></div>
+              <div>Total Paid: <strong id="s-amount" style="color:#86efac;"></strong></div>
+            </div>
+          </div>
+
+          <div class="vip-qr-box">
+            <img id="s-qr" src="" alt="Verified Gate Entry QR" />
+            <div style="font-weight:800;font-size:0.85rem;letter-spacing:1px;">GATE ENTRY QR</div>
+            <div style="font-size:0.72rem;color:#57473c;margin-top:2px;">Official Confirmed Pass</div>
+          </div>
+        </div>
+      </article>
+
+      <div class="no-print" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:20px;">
+        <a id="s-pdf-btn" href="#" class="btn-gold" style="width:auto;padding:12px 24px;text-decoration:none;">
+          ⬇ Download PDF Ticket
+        </a>
+        <a id="s-wa-btn" href="#" target="_blank" class="btn-outline" style="border-color:#22c55e;color:#86efac;">
+          📲 Receive Ticket on WhatsApp
+        </a>
+        <button type="button" onclick="window.print()" class="btn-outline">🖨️ Print</button>
+        <a href="/" class="btn-outline">Book More Passes</a>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (async () => {
+      const p = new URLSearchParams(window.location.search);
+      const id = (p.get('id') || '').trim().toUpperCase();
+      const phone = (p.get('phone') || '').trim();
+      const loading = document.getElementById('loading-box');
+      const errBox = document.getElementById('err-box');
+      const wrap = document.getElementById('ticket-wrap');
+
+      if (!id || !phone) {
+        loading.classList.add('hidden');
+        errBox.textContent = 'Missing booking ID or phone number.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/bookings/${encodeURIComponent(id)}/status?phone=${encodeURIComponent(phone)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not load ticket.');
+        if (data.status !== 'CONFIRMED' && data.status !== 'APPROVED') {
+          throw new Error(`Payment is not confirmed yet (Status: ${data.status}).`);
+        }
+
+        loading.classList.add('hidden');
+        wrap.classList.remove('hidden');
+        document.getElementById('s-name').textContent = data.bookerName;
+        document.getElementById('s-phone').textContent = `+91 ${data.bookerPhone} • ${data.bookerEmail}`;
+        document.getElementById('s-id').textContent = data.bookingId;
+        document.getElementById('s-guests').textContent = `${data.totalGuests} Guest${data.totalGuests > 1 ? 's' : ''}`;
+        document.getElementById('s-amount').textContent = `₹${Number(data.totalAmount).toLocaleString('en-IN')}`;
+        document.getElementById('s-qr').src = data.ticketQrDataUrl;
+        document.getElementById('s-pdf-btn').href = data.pdfUrl || `/api/bookings/${encodeURIComponent(id)}/pdf?phone=${encodeURIComponent(phone)}`;
+        if (data.whatsappUrl) document.getElementById('s-wa-btn').href = data.whatsappUrl;
+        document.getElementById('s-items').innerHTML = data.items
+          .map((i) => `<div style="display:flex;justify-content:space-between;font-size:0.9rem;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.08);"><span>${i.name} × ${i.qty}</span><span style="color:var(--gold);">₹${(i.unitPrice * i.qty).toLocaleString('en-IN')}</span></div>`)
+          .join('');
+      } catch (err) {
+        loading.classList.add('hidden');
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      }
+    })();
+  </script>
+</body>
+</html>

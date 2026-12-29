@@ -16,6 +16,7 @@ const {
   getBooking,
   updateBooking,
   findBookingIdByUtr,
+  findBookingIdByPaymentId,
   listBookings,
   getStats,
   logAudit,
@@ -34,6 +35,7 @@ const {
   parseCookies,
 } = require('./security');
 const { isSmtpConfigured, sendTicketEmail } = require('./mailer');
+const { generateTicketPdfBuffer } = require('./pdf');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -101,6 +103,56 @@ app.use(
     },
   })
 );
+
+// Razorpay Webhook (uses raw body BEFORE express.json for exact HMAC-SHA256 verification)
+app.post('/api/razorpay-webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;
+    if (!webhookSecret) {
+      return res.status(401).json({ error: 'Webhook secret not configured.' });
+    }
+
+    const signature = String(req.headers['x-razorpay-signature'] || '');
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
+    const expectedSig = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+
+    if (!signature || !safeEqual(signature, expectedSig)) {
+      return res.status(400).json({ error: 'Invalid webhook signature.' });
+    }
+
+    const event = JSON.parse(rawBody.toString('utf8'));
+    const eventType = event.event;
+
+    if (eventType === 'payment.captured' || eventType === 'order.paid') {
+      const paymentEntity = event.payload?.payment?.entity || {};
+      const orderEntity = event.payload?.order?.entity || {};
+      const paymentId = paymentEntity.id || '';
+      const orderId = paymentEntity.order_id || orderEntity.id || '';
+      const bookingId =
+        paymentEntity.notes?.bookingId ||
+        orderEntity.notes?.bookingId ||
+        orderEntity.receipt ||
+        '';
+
+      if (bookingId) {
+        const origin = `${req.protocol}://${req.get('host')}`;
+        await confirmRazorpayBooking({
+          bookingId: String(bookingId).trim().toUpperCase(),
+          razorpay_order_id: orderId,
+          razorpay_payment_id: paymentId,
+          origin,
+          verifiedBy: `RAZORPAY_WEBHOOK_${eventType.toUpperCase()}`,
+          ipAddress: getClientIp(req),
+        });
+      }
+    }
+
+    res.json({ received: true });
+  } catch (err) {
+    console.error('Razorpay webhook error:', err);
+    res.status(500).json({ error: 'Webhook processing failed.' });
+  }
+});
 
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -335,6 +387,103 @@ function getRazorpayClient() {
   return new Razorpay({ key_id: keyId, key_secret: keySecret });
 }
 
+/**
+ * Shared idempotent confirmation helper for Razorpay signature verification & webhooks.
+ * Prevents duplicate payments and duplicate ticket issuance.
+ */
+async function confirmRazorpayBooking({
+  bookingId,
+  razorpay_order_id,
+  razorpay_payment_id,
+  origin,
+  verifiedBy,
+  ipAddress,
+}) {
+  const cleanId = String(bookingId || '').trim().toUpperCase();
+  const booking = await getBooking(cleanId);
+  if (!booking) return null;
+
+  // Prevent duplicate payment ID reuse across different bookings
+  if (razorpay_payment_id) {
+    const existingBookingId = await findBookingIdByPaymentId(razorpay_payment_id);
+    if (existingBookingId && existingBookingId !== booking.id) {
+      const err = new Error('This Razorpay payment ID has already been used for another booking.');
+      err.statusCode = 409;
+      throw err;
+    }
+  }
+
+  const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
+  const pdfUrl = `${origin}/api/bookings/${encodeURIComponent(booking.id)}/pdf?phone=${encodeURIComponent(booking.booker_phone)}`;
+
+  // Idempotency: if already CONFIRMED/APPROVED, return existing ticket without re-issuing or re-emailing
+  if (booking.status === 'CONFIRMED' || booking.status === 'APPROVED') {
+    const qrPayload = JSON.stringify({ id: booking.id, sig: booking.ticket_signature });
+    const ticketQrDataUrl = await QRCode.toDataURL(qrPayload, {
+      width: 260,
+      margin: 2,
+      color: { dark: '#1a0a0e', light: '#ffffff' },
+    });
+    return {
+      duplicate: true,
+      booking,
+      ticketUrl,
+      pdfUrl,
+      ticketQrDataUrl,
+      whatsappUrl: buildWhatsAppUrl(booking.booker_phone, buildWhatsAppTicketMessage(booking, ticketUrl)),
+      emailResult: { sent: false, reason: 'Already confirmed' },
+    };
+  }
+
+  const ticketSignature = signTicket(booking.id, booking.booker_phone, booking.total_amount);
+  const now = new Date().toISOString();
+  const updatedBooking = await updateBooking(booking.id, {
+    status: 'CONFIRMED',
+    payment_mode: 'RAZORPAY',
+    razorpay_order_id: razorpay_order_id || booking.razorpay_order_id,
+    razorpay_payment_id,
+    utr_number: razorpay_payment_id,
+    verified_at: now,
+    verified_by: verifiedBy,
+    ticket_signature: ticketSignature,
+    rejection_reason: null,
+  });
+
+  let emailResult = { sent: false };
+  try {
+    emailResult = await sendTicketEmail(updatedBooking, ticketUrl);
+  } catch (mailErr) {
+    console.error('Razorpay ticket email warning:', mailErr.message);
+  }
+
+  const waMsg = buildWhatsAppTicketMessage(updatedBooking, ticketUrl);
+  const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waMsg);
+  const qrPayload = JSON.stringify({ id: booking.id, sig: ticketSignature });
+  const ticketQrDataUrl = await QRCode.toDataURL(qrPayload, {
+    width: 260,
+    margin: 2,
+    color: { dark: '#1a0a0e', light: '#ffffff' },
+  });
+
+  await logAudit({
+    bookingId: booking.id,
+    action: 'RAZORPAY_PAYMENT_CONFIRMED',
+    actor: booking.booker_phone,
+    details: `Order: ${razorpay_order_id}, Payment: ${razorpay_payment_id}, By: ${verifiedBy}`,
+    ipAddress,
+  });
+
+  return {
+    duplicate: false,
+    booking: updatedBooking,
+    ticketUrl,
+    pdfUrl,
+    ticketQrDataUrl,
+    whatsappUrl,
+    emailResult,
+  };
+}
+
 // Razorpay Step 1: Create Order
 app.post('/api/create-order', bookingInitLimiter, async (req, res) => {
   try {
@@ -345,12 +494,17 @@ app.post('/api/create-order', bookingInitLimiter, async (req, res) => {
 
     const { amount, currency = 'INR', receipt, bookingId } = req.body || {};
     let amountPaise = Number(amount);
+    let cleanBookingId = '';
 
-    // If tied to a booking, enforce authoritative server-side booking amount
+    // If tied to a booking, enforce authoritative server-side booking amount & prevent duplicate payment
     if (bookingId) {
-      const booking = await getBooking(String(bookingId).trim().toUpperCase());
+      cleanBookingId = String(bookingId).trim().toUpperCase();
+      const booking = await getBooking(cleanBookingId);
       if (!booking) {
         return res.status(404).json({ error: 'Booking not found.' });
+      }
+      if (booking.status === 'CONFIRMED' || booking.status === 'APPROVED') {
+        return res.status(409).json({ error: 'This booking is already paid and confirmed.' });
       }
       amountPaise = Math.round(Number(booking.total_amount) * 100);
     }
@@ -362,11 +516,12 @@ app.post('/api/create-order', bookingInitLimiter, async (req, res) => {
     const order = await razorpay.orders.create({
       amount: amountPaise,
       currency: String(currency || 'INR').toUpperCase(),
-      receipt: String(receipt || bookingId || `rcpt_${Date.now()}`).slice(0, 40),
+      receipt: String(receipt || cleanBookingId || `rcpt_${Date.now()}`).slice(0, 40),
+      notes: cleanBookingId ? { bookingId: cleanBookingId } : undefined,
     });
 
-    if (bookingId) {
-      await updateBooking(String(bookingId).trim().toUpperCase(), {
+    if (cleanBookingId) {
+      await updateBooking(cleanBookingId, {
         razorpay_order_id: order.id,
       });
     }
@@ -416,63 +571,61 @@ app.post('/api/verify-payment', async (req, res) => {
     };
 
     if (bookingId) {
-      const cleanId = String(bookingId).trim().toUpperCase();
-      const booking = await getBooking(cleanId);
-      if (booking) {
-        const ticketSignature = signTicket(booking.id, booking.booker_phone, booking.total_amount);
-        const now = new Date().toISOString();
-        const updatedBooking = await updateBooking(booking.id, {
-          status: 'APPROVED',
-          payment_mode: 'RAZORPAY',
-          razorpay_order_id,
-          razorpay_payment_id,
-          utr_number: razorpay_payment_id,
-          verified_at: now,
-          verified_by: 'RAZORPAY_SIGNATURE_VERIFIED',
-          ticket_signature: ticketSignature,
-          rejection_reason: null,
-        });
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const confirmed = await confirmRazorpayBooking({
+        bookingId,
+        razorpay_order_id,
+        razorpay_payment_id,
+        origin,
+        verifiedBy: 'RAZORPAY_SIGNATURE_VERIFIED',
+        ipAddress: getClientIp(req),
+      });
 
-        const origin = `${req.protocol}://${req.get('host')}`;
-        const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
-
-        let emailResult = { sent: false };
-        try {
-          emailResult = await sendTicketEmail(updatedBooking, ticketUrl);
-        } catch (mailErr) {
-          console.error('Razorpay ticket email warning:', mailErr.message);
-        }
-
-        const waMsg = buildWhatsAppTicketMessage(updatedBooking, ticketUrl);
-        const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waMsg);
-        const qrPayload = JSON.stringify({ id: booking.id, sig: ticketSignature });
-        const ticketQrDataUrl = await QRCode.toDataURL(qrPayload, {
-          width: 260,
-          margin: 2,
-          color: { dark: '#1a0a0e', light: '#ffffff' },
-        });
-
-        await logAudit({
-          bookingId: booking.id,
-          action: 'RAZORPAY_PAYMENT_VERIFIED',
-          actor: booking.booker_phone,
-          details: `Order: ${razorpay_order_id}, Payment: ${razorpay_payment_id}`,
-          ipAddress: getClientIp(req),
-        });
-
-        result.bookingId = booking.id;
-        result.status = 'APPROVED';
-        result.ticketUrl = ticketUrl;
-        result.ticketQrDataUrl = ticketQrDataUrl;
-        result.whatsappUrl = whatsappUrl;
-        result.emailResult = emailResult;
+      if (confirmed) {
+        result.bookingId = confirmed.booking.id;
+        result.status = confirmed.booking.status;
+        result.duplicate = confirmed.duplicate;
+        result.ticketUrl = confirmed.ticketUrl;
+        result.pdfUrl = confirmed.pdfUrl;
+        result.ticketQrDataUrl = confirmed.ticketQrDataUrl;
+        result.whatsappUrl = confirmed.whatsappUrl;
+        result.emailResult = confirmed.emailResult;
       }
     }
 
     res.json(result);
   } catch (err) {
+    if (err.statusCode === 409) {
+      return res.status(409).json({ verified: false, error: err.message });
+    }
     console.error('Razorpay verify-payment error:', err);
     res.status(500).json({ error: 'Payment verification failed.' });
+  }
+});
+
+// Downloadable PDF Ticket endpoint
+app.get('/api/bookings/:bookingId/pdf', async (req, res) => {
+  try {
+    const bookingId = String(req.params.bookingId || '').trim().toUpperCase();
+    const phone = String(req.query.phone || '').replace(/\D/g, '');
+    const booking = await getBooking(bookingId);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking ID not found.' });
+    }
+    if (!phone || phone !== booking.booker_phone) {
+      return res.status(403).json({ error: 'Registered 10-digit mobile number is required to download PDF.' });
+    }
+    if ((booking.status !== 'CONFIRMED' && booking.status !== 'APPROVED') || !booking.ticket_signature) {
+      return res.status(403).json({ error: 'Ticket is not confirmed yet.' });
+    }
+
+    const pdfBuffer = await generateTicketPdfBuffer(booking);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${booking.id}-Malgudi-NY2027.pdf"`);
+    res.send(pdfBuffer);
+  } catch (err) {
+    console.error('Error generating PDF ticket:', err);
+    res.status(500).json({ error: 'Could not generate PDF ticket.' });
   }
 });
 
@@ -1044,7 +1197,7 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
       createdAt: booking.created_at,
     };
 
-    if (booking.status === 'APPROVED' && booking.ticket_signature) {
+    if ((booking.status === 'CONFIRMED' || booking.status === 'APPROVED') && booking.ticket_signature) {
       const qrPayload = JSON.stringify({
         id: booking.id,
         sig: booking.ticket_signature,
@@ -1055,12 +1208,14 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
         color: { dark: '#1a0a0e', light: '#ffffff' },
       });
       response.ticketSignature = booking.ticket_signature;
-      response.paymentMode = booking.payment_mode || 'UPI';
+      response.paymentMode = booking.payment_mode || 'RAZORPAY';
 
       const origin = `${req.protocol}://${req.get('host')}`;
       const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(booking.id)}&phone=${encodeURIComponent(booking.booker_phone)}`;
+      const pdfUrl = `${origin}/api/bookings/${encodeURIComponent(booking.id)}/pdf?phone=${encodeURIComponent(booking.booker_phone)}`;
       const waMsg = buildWhatsAppTicketMessage(booking, ticketUrl);
       response.ticketUrl = ticketUrl;
+      response.pdfUrl = pdfUrl;
       response.whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waMsg);
     }
 
@@ -1475,10 +1630,10 @@ app.post('/api/admin/verify-ticket', requireAdmin, async (req, res) => {
   if (!booking) {
     return res.status(404).json({ valid: false, error: 'Ticket ID not found.' });
   }
-  if (booking.status !== 'APPROVED') {
+  if (booking.status !== 'CONFIRMED' && booking.status !== 'APPROVED') {
     return res.status(400).json({
       valid: false,
-      error: `Ticket is NOT approved (Status: ${booking.status}).`,
+      error: `Ticket is NOT confirmed (Status: ${booking.status}).`,
     });
   }
 
