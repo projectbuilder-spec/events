@@ -1212,6 +1212,7 @@ app.get('/api/bookings/:bookingId/status', async (req, res) => {
       totalAmount: booking.total_amount,
       status: booking.status,
       utrNumber: booking.utr_number,
+      razorpayPaymentId: booking.razorpay_payment_id,
       paymentSubmittedAt: booking.payment_submitted_at,
       verifiedAt: booking.verified_at,
       rejectionReason: booking.rejection_reason,

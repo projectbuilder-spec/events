@@ -63,7 +63,7 @@
             </div>
             <div id="s-items" style="margin-bottom:14px;"></div>
             <div style="font-size:0.82rem;color:var(--text-muted);border-top:1px dashed rgba(212,175,55,0.3);padding-top:10px;">
-              <div>Status: <strong style="color:#86efac;">CONFIRMED</strong></div>
+              <div>Payment Ref: <strong id="s-payref" style="color:var(--gold);"></strong></div>
               <div>Total Paid: <strong id="s-amount" style="color:#86efac;"></strong></div>
             </div>
           </div>
@@ -71,8 +71,13 @@
           <div class="vip-qr-box">
             <img id="s-qr" src="" alt="Verified Gate Entry QR" />
             <div style="font-weight:800;font-size:0.85rem;letter-spacing:1px;">GATE ENTRY QR</div>
-            <div style="font-size:0.72rem;color:#57473c;margin-top:2px;">Official Confirmed Pass</div>
+            <div style="font-size:0.72rem;color:#57473c;margin-top:2px;">HMAC-SHA256 Signed Pass</div>
           </div>
+        </div>
+
+        <div style="background:#0a0406; padding:12px 24px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:0.75rem; color:var(--text-muted); border-top:1px solid rgba(212,175,55,0.25);">
+          <span>7:00 PM Entry • 7:30 PM Glam Ramp Walk • 8:30 PM Live Show &amp; Food • 11:59 PM Countdown</span>
+          <span>Helpline: 77958 03100 / 82771 65771</span>
         </div>
       </article>
 
@@ -119,6 +124,7 @@
         document.getElementById('s-phone').textContent = `+91 ${data.bookerPhone} • ${data.bookerEmail}`;
         document.getElementById('s-id').textContent = data.bookingId;
         document.getElementById('s-guests').textContent = `${data.totalGuests} Guest${data.totalGuests > 1 ? 's' : ''}`;
+        document.getElementById('s-payref').textContent = data.razorpayPaymentId || data.utrNumber || 'CONFIRMED';
         document.getElementById('s-amount').textContent = `₹${Number(data.totalAmount).toLocaleString('en-IN')}`;
         document.getElementById('s-qr').src = data.ticketQrDataUrl;
         document.getElementById('s-pdf-btn').href = data.pdfUrl || `/api/bookings/${encodeURIComponent(id)}/pdf?phone=${encodeURIComponent(phone)}`;
