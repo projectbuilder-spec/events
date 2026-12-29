@@ -71,6 +71,17 @@ const DEFAULT_TIERS = {
     sold: 0,
     active: true,
   },
+  test_1rs: {
+    id: 'test_1rs',
+    name: 'Payment Test Pass (₹1)',
+    subtitle: 'Live ₹1 UPI / PhonePe Verification Test Pass',
+    price: 1,
+    guestsPerUnit: 1,
+    badge: 'TEST ₹1',
+    capacity: 100,
+    sold: 0,
+    active: true,
+  },
 };
 
 // Local / tmp JSON store fallback (zero native dependencies)

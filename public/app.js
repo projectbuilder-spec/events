@@ -80,6 +80,7 @@
     { id: 'vip_couple', name: 'VIP Couple Pass', subtitle: 'Priority Zone For Two • Premium Hospitality', price: 3499, guestsPerUnit: 2, badge: 'VIP', remaining: 100 },
     { id: 'kids', name: 'Kids Entry', subtitle: 'Children Entry • Games & Entertainment', price: 599, guestsPerUnit: 1, badge: 'KIDS', remaining: 150 },
     { id: 'group5', name: 'Group of 5 Pass', subtitle: 'Squad Entry For Five • Celebration Bundle', price: 6499, guestsPerUnit: 5, badge: 'SQUAD', remaining: 80 },
+    { id: 'test_1rs', name: 'Payment Test Pass (₹1)', subtitle: 'Live ₹1 UPI / PhonePe Verification Test Pass', price: 1, guestsPerUnit: 1, badge: 'TEST ₹1', remaining: 100 },
   ];
 
   async function loadTiers() {
