@@ -342,6 +342,7 @@
       }
 
       if (payTimerInterval) clearInterval(payTimerInterval);
+      screenshotInput.disabled = true; // Lock screenshot once submitted
       document.getElementById('step-payment').classList.add('hidden');
       document.getElementById('step-pending').classList.remove('hidden');
       document.getElementById('pending-booking-id').textContent = data.bookingId;
