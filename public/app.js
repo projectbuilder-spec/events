@@ -289,18 +289,37 @@
       const gpBtn = document.getElementById('btn-upi-gpay');
       const ptBtn = document.getElementById('btn-upi-paytm');
 
-      anyBtn.href = data.upi.upiUri;
-      ppBtn.href = isAndroid ? data.upi.phonepeAndroidIntent : data.upi.phonepeUri;
-      gpBtn.href = isAndroid ? data.upi.gpayAndroidIntent : (isIOS ? (data.upi.gpayIosUri || data.upi.gpayUri) : data.upi.gpayUri);
-      ptBtn.href = isAndroid ? data.upi.paytmAndroidIntent : data.upi.paytmUri;
+      // When Merchant PG is NOT active, launching upi://pay with P2P VPA triggers NPCI "Payment is not permitted".
+      // Instead, copy the UPI ID automatically and launch the app's home screen directly on mobile.
+      if (data.phonepeEnabled) {
+        anyBtn.href = data.upi.upiUri;
+        ppBtn.href = isAndroid ? data.upi.phonepeAndroidIntent : data.upi.phonepeUri;
+        gpBtn.href = isAndroid ? data.upi.gpayAndroidIntent : (isIOS ? (data.upi.gpayIosUri || data.upi.gpayUri) : data.upi.gpayUri);
+        ptBtn.href = isAndroid ? data.upi.paytmAndroidIntent : data.upi.paytmUri;
+      } else {
+        anyBtn.href = data.upi.openAmountUpiUri || data.upi.upiUri;
+        ppBtn.href = isAndroid ? 'intent://#Intent;package=com.phonepe.app;end' : 'phonepe://';
+        gpBtn.href = isAndroid ? 'intent://#Intent;package=com.google.android.apps.nbu.paisa.user;end' : 'gpay://';
+        ptBtn.href = isAndroid ? 'intent://#Intent;package=net.one97.paytm;end' : 'paytmmp://';
+      }
 
-      [anyBtn, ppBtn, gpBtn, ptBtn].forEach((el) => {
-        el.onclick = (ev) => {
+      [
+        { el: anyBtn, name: 'UPI App' },
+        { el: ppBtn, name: 'PhonePe' },
+        { el: gpBtn, name: 'Google Pay' },
+        { el: ptBtn, name: 'Paytm' },
+      ].forEach(({ el, name }) => {
+        el.onclick = async (ev) => {
+          try {
+            await navigator.clipboard.writeText(data.upi.upiId);
+          } catch {}
           if (!isMobile) {
             ev.preventDefault();
             const qrEl = document.getElementById('upi-qr-img');
             qrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            showAlert('On Desktop, scan the QR code below using PhonePe, Google Pay, or Paytm on your phone — or open this link on your mobile to launch the app directly.', false);
+            showAlert(`UPI ID ${data.upi.upiId} copied! On Desktop, scan the QR code below with ${name} — or open this page on your phone to launch ${name} directly.`, false);
+          } else if (!data.phonepeEnabled) {
+            showAlert(`Copied ${data.upi.upiId}! Opening ${name} — paste the UPI ID and pay ₹${data.totalAmount}, then enter the 12-digit UTR below.`, false);
           }
         };
       });
