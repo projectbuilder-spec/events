@@ -412,8 +412,8 @@
 
         tbody.querySelectorAll('.approve-btn').forEach((btn) => {
           btn.addEventListener('click', async () => {
-            if (!confirm(`Confirm you received the UPI payment for ${btn.dataset.id} and issue the soft-copy ticket?`)) return;
             btn.disabled = true;
+            btn.textContent = 'Issuing & Opening WhatsApp...';
             const res = await fetch(`/api/admin/bookings/${encodeURIComponent(btn.dataset.id)}/approve`, { method: 'POST' });
             const out = await res.json();
             if (!res.ok) {

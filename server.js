@@ -848,33 +848,8 @@ app.get('/api/owner-quick-approve', async (req, res) => {
       ipAddress: getClientIp(req),
     });
 
-    res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ticket Generated • ${booking.id}</title>
-  <style>
-    body { background:#0b0406; color:#fff8eb; font-family:system-ui,sans-serif; display:grid; place-items:center; min-height:100vh; margin:0; padding:20px; }
-    .box { max-width:460px; width:100%; background:#1c0b10; border:2px solid #f5c542; border-radius:18px; padding:28px; text-align:center; }
-    .btn { display:block; background:linear-gradient(90deg,#22c55e,#16a34a); color:#fff; text-decoration:none; font-weight:800; padding:14px 20px; border-radius:12px; margin-top:16px; }
-    .btn2 { display:block; border:1px solid #f5c542; color:#f5c542; text-decoration:none; font-weight:700; padding:11px 18px; border-radius:12px; margin-top:10px; }
-  </style>
-</head>
-<body>
-  <div class="box">
-    <div style="font-size:2.6rem;">✅</div>
-    <h2 style="color:#f5c542;margin:8px 0;">Ticket Generated!</h2>
-    <p style="color:#d2bfa3;font-size:0.95rem;">
-      <strong>${booking.id}</strong> for <strong>${booking.booker_name}</strong> (₹${Number(booking.total_amount).toLocaleString('en-IN')}) is now <strong>APPROVED</strong>.
-      ${emailResult.sent ? '<br/>Email E-Ticket sent!' : ''}
-    </p>
-    <a class="btn" href="${buyerWhatsappUrl}">📲 Send Ticket to Buyer on WhatsApp Now</a>
-    <a class="btn2" href="${ticketUrl}">View Soft-Copy E-Ticket</a>
-  </div>
-  <script>setTimeout(function(){ window.location.href = ${JSON.stringify(buyerWhatsappUrl)}; }, 400);</script>
-</body>
-</html>`);
+    // Immediately redirect straight to Buyer's WhatsApp with E-Ticket (no extra confirmation step)
+    res.redirect(302, buyerWhatsappUrl);
   } catch (err) {
     console.error('Error in owner-quick-approve:', err);
     res.status(500).send('<h2>Could not approve booking.</h2>');
