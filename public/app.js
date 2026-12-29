@@ -274,26 +274,47 @@
     setTimeout(() => (btn.textContent = 'Copy'), 1800);
   });
 
-  // Screenshot file preview
+  // Screenshot file preview + Clipboard Paste (Ctrl+V)
   const screenshotInput = document.getElementById('screenshotInput');
   const previewImg = document.getElementById('screenshot-preview');
   const uploadLabel = document.getElementById('upload-label');
 
-  screenshotInput.addEventListener('change', () => {
-    const file = screenshotInput.files[0];
+  function handleScreenshotFile(file, labelPrefix = 'Selected') {
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      showAlert('Screenshot must be under 5 MB.');
+    if (file.size > 3 * 1024 * 1024) {
+      showAlert('Screenshot must be under 3 MB.');
       screenshotInput.value = '';
       return;
     }
-    uploadLabel.textContent = `Selected: ${file.name}`;
+    uploadLabel.textContent = `${labelPrefix}: ${file.name || 'pasted-screenshot.png'}`;
     const reader = new FileReader();
     reader.onload = (ev) => {
       previewImg.src = ev.target.result;
       previewImg.classList.remove('hidden');
     };
     reader.readAsDataURL(file);
+  }
+
+  screenshotInput.addEventListener('change', () => {
+    handleScreenshotFile(screenshotInput.files[0], 'Selected');
+  });
+
+  document.addEventListener('paste', (e) => {
+    const paymentStep = document.getElementById('step-payment');
+    if (!paymentStep || paymentStep.classList.contains('hidden')) return;
+    const items = e.clipboardData?.items || [];
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          screenshotInput.files = dt.files;
+          handleScreenshotFile(file, 'Pasted');
+          break;
+        }
+      }
+    }
   });
 
   // Step 2 Submit -> Upload Screenshot -> Notify Owner WhatsApp for 1-click ticket generation

@@ -217,7 +217,7 @@ function buildWhatsAppUrl(phone, message) {
   return `https://wa.me/${fullPhone}?text=${encodeURIComponent(message)}`;
 }
 
-function buildOwnerNotificationMessage(booking, approveUrl) {
+function buildOwnerNotificationMessage(booking, reviewUrl) {
   const items = JSON.parse(booking.items_json);
   const passLines = items.map((i) => `• ${i.name} × ${i.qty}`).join('\n');
   return [
@@ -232,8 +232,8 @@ function buildOwnerNotificationMessage(booking, approveUrl) {
     passLines,
     `💵 *Amount Paid:* ₹${Number(booking.total_amount).toLocaleString('en-IN')}`,
     '',
-    '✅ *Tap 1-Click Link to Generate & Send Ticket to Buyer:*',
-    approveUrl,
+    '📸 *View Payment Screenshot & Click Generate Ticket:*',
+    reviewUrl,
   ]
     .filter(Boolean)
     .join('\n');
@@ -556,16 +556,16 @@ app.post(
       const origin = `${req.protocol}://${req.get('host')}`;
       const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(booking.booker_phone)}`;
 
-      // Signed 1-click approval token for the Owner's WhatsApp message
+      // Signed token for the Owner to view screenshot & click Generate Ticket from WhatsApp
       const approveToken = signToken({
         bookingId,
         purpose: 'owner_quick_approve',
         exp: Date.now() + 72 * 60 * 60 * 1000,
       });
-      const approveUrl = `${origin}/api/owner-quick-approve?token=${encodeURIComponent(approveToken)}`;
+      const reviewUrl = `${origin}/api/owner-review?token=${encodeURIComponent(approveToken)}`;
 
       const ownerWhatsapp = await getSetting('owner_whatsapp', process.env.OWNER_WHATSAPP || '917795803100');
-      const ownerMsg = buildOwnerNotificationMessage(updatedBooking, approveUrl);
+      const ownerMsg = buildOwnerNotificationMessage(updatedBooking, reviewUrl);
       const ownerWhatsappUrl = buildWhatsAppUrl(ownerWhatsapp, ownerMsg);
 
       let ownerCloudResult = { sent: false, mode: 'wa_me_link' };
@@ -597,6 +597,77 @@ app.post(
     }
   }
 );
+
+// Signed screenshot endpoint for Owner WhatsApp review page
+app.get('/api/owner-screenshot', async (req, res) => {
+  const token = String(req.query.token || '');
+  const payload = verifyToken(token);
+  if (!payload || payload.purpose !== 'owner_quick_approve' || !payload.bookingId) {
+    return res.status(403).send('Invalid or expired token.');
+  }
+  const booking = await getBooking(payload.bookingId);
+  if (!booking || !booking.screenshot_base64) {
+    return res.status(404).send('Screenshot not found.');
+  }
+  res.setHeader('Content-Type', booking.screenshot_mime || 'image/png');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(Buffer.from(booking.screenshot_base64, 'base64'));
+});
+
+// Owner WhatsApp Review Page: see purchaser's screenshot + click "Generate & Send Ticket"
+app.get('/api/owner-review', async (req, res) => {
+  try {
+    const token = String(req.query.token || '');
+    const payload = verifyToken(token);
+    if (!payload || payload.purpose !== 'owner_quick_approve' || !payload.bookingId) {
+      return res.status(403).send('<h2>Invalid or expired review link.</h2>');
+    }
+    const booking = await getBooking(payload.bookingId);
+    if (!booking) {
+      return res.status(404).send('<h2>Booking not found.</h2>');
+    }
+
+    const items = JSON.parse(booking.items_json)
+      .map((i) => `${i.name} × ${i.qty}`)
+      .join(', ');
+    const approveActionUrl = `/api/owner-quick-approve?token=${encodeURIComponent(token)}`;
+    const screenshotUrl = `/api/owner-screenshot?token=${encodeURIComponent(token)}`;
+
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verify Payment &amp; Generate Ticket • ${booking.id}</title>
+  <style>
+    body { background:#0b0406; color:#fff8eb; font-family:system-ui,sans-serif; display:grid; place-items:center; min-height:100vh; margin:0; padding:16px; }
+    .box { max-width:480px; width:100%; background:#1c0b10; border:2px solid #f5c542; border-radius:18px; padding:22px; text-align:center; }
+    .ss { max-width:100%; max-height:360px; border-radius:12px; border:1px solid rgba(245,197,66,0.4); margin:12px 0; }
+    .meta { text-align:left; background:rgba(0,0,0,0.35); padding:12px 14px; border-radius:12px; font-size:0.9rem; line-height:1.6; margin-bottom:14px; }
+    .btn { display:block; background:linear-gradient(90deg,#c9971c,#f5c542); color:#1a070b; text-decoration:none; font-weight:800; padding:14px 20px; border-radius:12px; font-size:1rem; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2 style="color:#f5c542;margin:0 0 6px;">Verify Payment Screenshot</h2>
+    <div style="font-size:0.85rem;color:#d2bfa3;margin-bottom:12px;">Booking ID: <strong>${booking.id}</strong></div>
+    <div class="meta">
+      <div><strong>Buyer:</strong> ${booking.booker_name}</div>
+      <div><strong>WhatsApp Mobile:</strong> +91 ${booking.booker_phone}</div>
+      <div><strong>Passes:</strong> ${items}</div>
+      <div><strong>Amount:</strong> <span style="color:#f5c542;font-weight:800;">₹${Number(booking.total_amount).toLocaleString('en-IN')}</span></div>
+      <div><strong>Status:</strong> ${booking.status}</div>
+    </div>
+    ${booking.screenshot_base64 ? `<img class="ss" src="${screenshotUrl}" alt="Buyer Payment Screenshot" />` : '<p style="color:#fca5a5;">No screenshot uploaded</p>'}
+    <a class="btn" href="${approveActionUrl}">✅ Generate Ticket &amp; Send to Buyer WhatsApp</a>
+  </div>
+</body>
+</html>`);
+  } catch (err) {
+    console.error('Error in owner-review:', err);
+    res.status(500).send('<h2>Could not load review page.</h2>');
+  }
+});
 
 // 1-Click Owner WhatsApp Approval -> Generates signed ticket, sends Email/WA Cloud, and opens Buyer WhatsApp
 app.get('/api/owner-quick-approve', async (req, res) => {
