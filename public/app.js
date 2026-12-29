@@ -1,0 +1,303 @@
+(() => {
+  // Subtle golden New Year 2027 sparkle animation
+  const canvas = document.getElementById('sparkles-canvas');
+  if (canvas) {
+    const ctx = canvas.getContext('2d');
+    let w = (canvas.width = window.innerWidth);
+    let h = (canvas.height = window.innerHeight);
+    window.addEventListener('resize', () => {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    });
+    const particles = Array.from({ length: 48 }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: Math.random() * 2 + 0.8,
+      vy: Math.random() * 0.45 + 0.15,
+      vx: (Math.random() - 0.5) * 0.25,
+      alpha: Math.random() * 0.65 + 0.2,
+    }));
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      for (const p of particles) {
+        p.y -= p.vy;
+        p.x += p.vx;
+        if (p.y < -10) {
+          p.y = h + 10;
+          p.x = Math.random() * w;
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(245, 197, 66, ${p.alpha})`;
+        ctx.fill();
+      }
+      requestAnimationFrame(draw);
+    }
+    draw();
+  }
+
+  // Countdown to Jan 1, 2027 00:00:00 IST
+  const targetTime = new Date('2027-01-01T00:00:00+05:30').getTime();
+  function updateCountdown() {
+    const diff = Math.max(0, targetTime - Date.now());
+    const d = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const h = Math.floor((diff / (1000 * 60 * 60)) % 24);
+    const m = Math.floor((diff / (1000 * 60)) % 60);
+    const s = Math.floor((diff / 1000) % 60);
+    const el = (id) => document.getElementById(id);
+    if (el('cd-days')) {
+      el('cd-days').textContent = String(d).padStart(2, '0');
+      el('cd-hours').textContent = String(h).padStart(2, '0');
+      el('cd-mins').textContent = String(m).padStart(2, '0');
+      el('cd-secs').textContent = String(s).padStart(2, '0');
+    }
+  }
+  updateCountdown();
+  setInterval(updateCountdown, 1000);
+
+  // State
+  let tiers = [];
+  const quantities = {};
+  let currentPaymentSession = null;
+  let payTimerInterval = null;
+
+  const globalAlert = document.getElementById('global-alert');
+  function showAlert(msg, isError = true) {
+    globalAlert.textContent = msg;
+    globalAlert.className = `alert ${isError ? 'alert-error' : 'alert-success'}`;
+    globalAlert.classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function clearAlert() {
+    globalAlert.classList.add('hidden');
+  }
+
+  async function loadTiers() {
+    const res = await fetch('/api/event-info');
+    const data = await res.json();
+    tiers = data.tiers || [];
+    for (const t of tiers) quantities[t.id] = 0;
+    renderTiers();
+    renderSummary();
+  }
+
+  function renderTiers() {
+    const container = document.getElementById('tier-list');
+    container.innerHTML = '';
+    for (const tier of tiers) {
+      const qty = quantities[tier.id] || 0;
+      const card = document.createElement('div');
+      card.className = `tier-card ${qty > 0 ? 'selected' : ''}`;
+      card.innerHTML = `
+        <div>
+          <span class="tier-badge">${tier.badge}</span>
+          <div class="tier-name">${tier.name}</div>
+          <div class="tier-sub">${tier.subtitle}</div>
+        </div>
+        <div class="tier-right">
+          <div class="tier-price">₹${tier.price.toLocaleString('en-IN')}</div>
+          <div class="qty-control">
+            <button type="button" class="qty-btn" data-action="dec" data-id="${tier.id}">−</button>
+            <span class="qty-val">${qty}</span>
+            <button type="button" class="qty-btn" data-action="inc" data-id="${tier.id}">+</button>
+          </div>
+        </div>
+      `;
+      container.appendChild(card);
+    }
+
+    container.querySelectorAll('.qty-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        const action = btn.dataset.action;
+        if (action === 'inc' && quantities[id] < 20) quantities[id]++;
+        if (action === 'dec' && quantities[id] > 0) quantities[id]--;
+        renderTiers();
+        renderSummary();
+      });
+    });
+  }
+
+  function renderSummary() {
+    const summaryEl = document.getElementById('order-summary');
+    const btn = document.getElementById('init-pay-btn');
+    let total = 0;
+    let totalGuests = 0;
+    const lines = [];
+
+    for (const tier of tiers) {
+      const qty = quantities[tier.id] || 0;
+      if (qty > 0) {
+        const sub = tier.price * qty;
+        total += sub;
+        totalGuests += tier.guestsPerUnit * qty;
+        lines.push(`
+          <div class="summary-line">
+            <span>${tier.name} × ${qty}</span>
+            <span>₹${sub.toLocaleString('en-IN')}</span>
+          </div>
+        `);
+      }
+    }
+
+    if (lines.length === 0) {
+      summaryEl.innerHTML = `
+        <div class="summary-line"><span style="color:var(--text-muted);">No passes selected yet</span><span>₹0</span></div>
+        <div class="summary-total"><span>Total Payable</span><span>₹0</span></div>
+      `;
+      btn.disabled = true;
+    } else {
+      summaryEl.innerHTML = `
+        ${lines.join('')}
+        <div class="summary-line"><span style="color:var(--text-muted);">Total Guests Admitted</span><span>${totalGuests} Guest${totalGuests > 1 ? 's' : ''}</span></div>
+        <div class="summary-total"><span>Total Payable</span><span>₹${total.toLocaleString('en-IN')}</span></div>
+      `;
+      btn.disabled = false;
+    }
+  }
+
+  // Step 1 Submit -> Initialize UPI Payment
+  document.getElementById('booking-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAlert();
+
+    const items = tiers
+      .filter((t) => quantities[t.id] > 0)
+      .map((t) => ({ tierId: t.id, qty: quantities[t.id] }));
+
+    if (items.length === 0) {
+      return showAlert('Please select at least one ticket pass.');
+    }
+
+    const btn = document.getElementById('init-pay-btn');
+    btn.disabled = true;
+    btn.textContent = 'Initializing Secure Payment...';
+
+    try {
+      const payload = {
+        bookerName: document.getElementById('bookerName').value.trim(),
+        bookerPhone: document.getElementById('bookerPhone').value.trim(),
+        bookerEmail: document.getElementById('bookerEmail').value.trim(),
+        guestNames: document.getElementById('guestNames').value.trim(),
+        items,
+      };
+
+      const res = await fetch('/api/bookings/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not initialize payment.');
+      }
+
+      currentPaymentSession = {
+        ...data,
+        bookerPhone: payload.bookerPhone,
+      };
+
+      document.getElementById('pay-booking-id').textContent = data.bookingId;
+      document.getElementById('pay-amount-display').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
+      document.getElementById('pay-qr-img').src = data.upi.qrDataUrl;
+      document.getElementById('pay-owner-name').textContent = data.upi.ownerName;
+      document.getElementById('pay-upi-id').textContent = data.upi.upiId;
+      document.getElementById('upi-deep-link').href = data.upi.upiUri;
+
+      document.getElementById('step-select').classList.add('hidden');
+      document.getElementById('step-payment').classList.remove('hidden');
+      startPaymentTimer(new Date(data.expiresAt).getTime());
+    } catch (err) {
+      showAlert(err.message);
+      btn.disabled = false;
+      btn.textContent = 'Initialize Secure UPI Payment →';
+    }
+  });
+
+  function startPaymentTimer(expiresMs) {
+    if (payTimerInterval) clearInterval(payTimerInterval);
+    const timerEl = document.getElementById('pay-timer');
+    function tick() {
+      const rem = Math.max(0, expiresMs - Date.now());
+      const mins = Math.floor(rem / 60000);
+      const secs = Math.floor((rem % 60000) / 1000);
+      timerEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      if (rem === 0) {
+        clearInterval(payTimerInterval);
+        showAlert('Payment window expired. Please refresh and start a new booking.');
+      }
+    }
+    tick();
+    payTimerInterval = setInterval(tick, 1000);
+  }
+
+  document.getElementById('copy-upi-btn').addEventListener('click', async () => {
+    const upi = document.getElementById('pay-upi-id').textContent;
+    await navigator.clipboard.writeText(upi);
+    const btn = document.getElementById('copy-upi-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => (btn.textContent = 'Copy'), 1800);
+  });
+
+  // Screenshot file preview
+  const screenshotInput = document.getElementById('screenshotInput');
+  const previewImg = document.getElementById('screenshot-preview');
+  const uploadLabel = document.getElementById('upload-label');
+
+  screenshotInput.addEventListener('change', () => {
+    const file = screenshotInput.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showAlert('Screenshot must be under 5 MB.');
+      screenshotInput.value = '';
+      return;
+    }
+    uploadLabel.textContent = `Selected: ${file.name}`;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      previewImg.src = ev.target.result;
+      previewImg.classList.remove('hidden');
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // Step 2 Submit -> Upload Screenshot & UTR
+  document.getElementById('proof-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAlert();
+    if (!currentPaymentSession) return;
+
+    const btn = document.getElementById('submit-proof-btn');
+    btn.disabled = true;
+    btn.textContent = 'Uploading & Securing Proof...';
+
+    try {
+      const formData = new FormData();
+      formData.append('paymentToken', currentPaymentSession.paymentToken);
+      formData.append('utrNumber', document.getElementById('utrNumber').value.trim().toUpperCase());
+      formData.append('screenshot', screenshotInput.files[0]);
+
+      const res = await fetch(`/api/bookings/${currentPaymentSession.bookingId}/submit-proof`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to submit payment proof.');
+      }
+
+      if (payTimerInterval) clearInterval(payTimerInterval);
+      document.getElementById('step-payment').classList.add('hidden');
+      document.getElementById('step-pending').classList.remove('hidden');
+      document.getElementById('pending-booking-id').textContent = data.bookingId;
+      document.getElementById('track-ticket-link').href =
+        `/ticket.html?id=${encodeURIComponent(data.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
+    } catch (err) {
+      showAlert(err.message);
+      btn.disabled = false;
+      btn.textContent = 'Submit Payment Proof for Owner Verification ✓';
+    }
+  });
+
+  loadTiers();
+})();

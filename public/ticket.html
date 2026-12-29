@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Track &amp; Download Soft-Copy Ticket • Malgudi Events NY 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar no-print">
+      <div class="brand">
+        <div class="brand-badge">M27</div>
+        <div>
+          <div class="brand-title">MALGUDI EVENTS</div>
+          <div class="brand-sub">Official E-Ticket &amp; Status Portal</div>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a href="/" class="nav-btn">Book Passes</a>
+        <a href="/ticket.html" class="nav-btn active">Track / Download Ticket</a>
+        <a href="/admin.html" class="nav-btn">Owner Portal</a>
+      </nav>
+    </header>
+
+    <section class="card no-print" style="max-width: 680px; margin: 0 auto 24px;">
+      <h2 class="section-title">Track Booking &amp; Download Soft-Copy Ticket</h2>
+      <p class="section-sub">Enter your Booking ID and registered 10-digit mobile number.</p>
+      <form id="lookup-form" style="display:grid; grid-template-columns:1fr 1fr auto; gap:10px; align-items:end;">
+        <div>
+          <label class="form-label" for="lookupId">Booking ID</label>
+          <input class="form-input" id="lookupId" type="text" required placeholder="ME27-XXXXXX" style="text-transform:uppercase;" />
+        </div>
+        <div>
+          <label class="form-label" for="lookupPhone">Mobile Number</label>
+          <input class="form-input" id="lookupPhone" type="tel" required pattern="[6-9][0-9]{9}" maxlength="10" placeholder="9876543210" />
+        </div>
+        <button type="submit" class="btn-gold" style="padding:11px 20px; width:auto;">Check Status</button>
+      </form>
+      <div id="lookup-error" class="alert alert-error hidden" style="margin-top:14px; margin-bottom:0;"></div>
+    </section>
+
+    <!-- Status Display (Pending / Rejected / Initiated) -->
+    <section id="status-card" class="card hidden no-print" style="max-width: 680px; margin: 0 auto; text-align:center;">
+      <div id="status-pill-wrap" style="margin-bottom:12px;"></div>
+      <h3 id="status-heading" class="section-title"></h3>
+      <p id="status-desc" style="color:var(--text-muted); margin-bottom:14px;"></p>
+      <div id="status-meta" style="font-size:0.88rem; color:var(--text-muted);"></div>
+    </section>
+
+    <!-- Unlocked Soft-Copy New Year 2027 VIP Ticket -->
+    <section id="ticket-container" class="hidden">
+      <div class="no-print" style="text-align:center; margin-bottom:18px;">
+        <span class="status-pill status-APPROVED" style="margin-bottom:10px;">✓ Payment Verified • Official Soft-Copy Issued</span>
+        <div style="margin-top:10px;">
+          <button type="button" onclick="window.print()" class="btn-gold" style="width:auto; padding:12px 28px;">
+            🖨️ Print / Save Soft-Copy Ticket (PDF)
+          </button>
+        </div>
+      </div>
+
+      <article class="vip-ticket">
+        <div class="vip-ticket-header">
+          <div style="font-size:0.78rem; letter-spacing:2.5px; text-transform:uppercase; color:#fff3cd; font-weight:700;">
+            Malgudi Events Presents
+          </div>
+          <h1 style="font-family:'Cinzel',serif; font-size:2rem; color:#ffffff; margin:4px 0;">
+            ✨ NEW YEAR CELEBRATION 2027 ✨
+          </h1>
+          <div style="font-size:0.92rem; color:#ffe699;">
+            Hidden Leaf, Shivamogga, Karnataka • December 31 • 7:00 PM Onwards
+          </div>
+        </div>
+
+        <div class="vip-ticket-body">
+          <div>
+            <div style="margin-bottom:14px;">
+              <div style="font-size:0.72rem; text-transform:uppercase; letter-spacing:1.5px; color:var(--gold);">Pass Holder</div>
+              <div id="t-name" style="font-size:1.35rem; font-weight:800; color:#ffffff;"></div>
+              <div id="t-phone" style="font-size:0.85rem; color:var(--text-muted);"></div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px;">
+              <div style="background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:10px; border:1px solid rgba(212,175,55,0.25);">
+                <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase;">Booking ID</div>
+                <div id="t-id" style="font-weight:800; color:var(--gold); font-size:1rem;"></div>
+              </div>
+              <div style="background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:10px; border:1px solid rgba(212,175,55,0.25);">
+                <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase;">Admits</div>
+                <div id="t-guests" style="font-weight:800; color:#ffffff; font-size:1rem;"></div>
+              </div>
+            </div>
+
+            <div id="t-items" style="margin-bottom:14px;"></div>
+
+            <div style="font-size:0.8rem; color:var(--text-muted); border-top:1px dashed rgba(212,175,55,0.3); padding-top:10px;">
+              <div>UTR Verified: <strong id="t-utr" style="color:var(--gold);"></strong></div>
+              <div>Total Paid: <strong id="t-amount" style="color:#86efac;"></strong></div>
+              <div id="t-guest-names" style="margin-top:4px;"></div>
+            </div>
+          </div>
+
+          <div class="vip-qr-box">
+            <img id="t-qr" src="" alt="Verified Gate Entry QR" />
+            <div style="font-weight:800; font-size:0.85rem; letter-spacing:1px;">GATE ENTRY QR</div>
+            <div style="font-size:0.72rem; color:#57473c; margin-top:2px;">HMAC-SHA256 Signed Pass</div>
+          </div>
+        </div>
+
+        <div style="background:#0a0406; padding:12px 24px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:0.75rem; color:var(--text-muted); border-top:1px solid rgba(212,175,55,0.25);">
+          <span>7:00 PM Entry • 7:30 PM Glam Ramp Walk • 8:30 PM Live Show &amp; Food • 11:59 PM Countdown</span>
+          <span>Helpline: 77958 03100 / 82771 65771</span>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const form = document.getElementById('lookup-form');
+      const errEl = document.getElementById('lookup-error');
+      const statusCard = document.getElementById('status-card');
+      const ticketContainer = document.getElementById('ticket-container');
+      let pollTimer = null;
+
+      async function fetchStatus(id, phone) {
+        errEl.classList.add('hidden');
+        try {
+          const res = await fetch(`/api/bookings/${encodeURIComponent(id)}/status?phone=${encodeURIComponent(phone)}`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Booking not found.');
+
+          if (data.status === 'APPROVED') {
+            if (pollTimer) clearInterval(pollTimer);
+            statusCard.classList.add('hidden');
+            renderTicket(data);
+          } else {
+            ticketContainer.classList.add('hidden');
+            renderNonApproved(data);
+            if (data.status === 'PENDING_VERIFICATION' && !pollTimer) {
+              pollTimer = setInterval(() => fetchStatus(id, phone), 10000);
+            }
+          }
+        } catch (err) {
+          statusCard.classList.add('hidden');
+          ticketContainer.classList.add('hidden');
+          errEl.textContent = err.message;
+          errEl.classList.remove('hidden');
+        }
+      }
+
+      function renderNonApproved(data) {
+        statusCard.classList.remove('hidden');
+        document.getElementById('status-pill-wrap').innerHTML =
+          `<span class="status-pill status-${data.status}">${data.status.replace(/_/g, ' ')}</span>`;
+
+        const heading = document.getElementById('status-heading');
+        const desc = document.getElementById('status-desc');
+        if (data.status === 'PENDING_VERIFICATION') {
+          heading.textContent = 'Awaiting Owner UPI Verification';
+          desc.textContent = 'We received your screenshot and UTR. Your soft-copy ticket will unlock here automatically as soon as the owner confirms the UPI credit.';
+        } else if (data.status === 'REJECTED') {
+          heading.textContent = 'Payment Verification Rejected';
+          desc.textContent = data.rejectionReason || 'The payment could not be verified. Please contact 77958 03100.';
+        } else {
+          heading.textContent = 'Payment Not Completed';
+          desc.textContent = 'This booking is awaiting payment proof submission.';
+        }
+
+        document.getElementById('status-meta').textContent =
+          `Booking ID: ${data.bookingId} • Amount: ₹${data.totalAmount.toLocaleString('en-IN')}${data.utrNumber ? ' • UTR: ' + data.utrNumber : ''}`;
+      }
+
+      function renderTicket(data) {
+        ticketContainer.classList.remove('hidden');
+        document.getElementById('t-name').textContent = data.bookerName;
+        document.getElementById('t-phone').textContent = `+91 ${data.bookerPhone} • ${data.bookerEmail}`;
+        document.getElementById('t-id').textContent = data.bookingId;
+        document.getElementById('t-guests').textContent = `${data.totalGuests} Guest${data.totalGuests > 1 ? 's' : ''}`;
+        document.getElementById('t-utr').textContent = data.utrNumber;
+        document.getElementById('t-amount').textContent = `₹${data.totalAmount.toLocaleString('en-IN')}`;
+        document.getElementById('t-qr').src = data.ticketQrDataUrl;
+        document.getElementById('t-guest-names').textContent = data.guestNames ? `Guests: ${data.guestNames}` : '';
+        document.getElementById('t-items').innerHTML = data.items
+          .map((i) => `<div style="display:flex;justify-content:space-between;font-size:0.9rem;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.08);"><span>${i.name} × ${i.qty}</span><span style="color:var(--gold);">₹${(i.unitPrice * i.qty).toLocaleString('en-IN')}</span></div>`)
+          .join('');
+      }
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        const id = document.getElementById('lookupId').value.trim().toUpperCase();
+        const phone = document.getElementById('lookupPhone').value.trim();
+        fetchStatus(id, phone);
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('id') && params.get('phone')) {
+        document.getElementById('lookupId').value = params.get('id').toUpperCase();
+        document.getElementById('lookupPhone').value = params.get('phone');
+        fetchStatus(params.get('id').toUpperCase(), params.get('phone'));
+      }
+    })();
+  </script>
+</body>
+</html>
