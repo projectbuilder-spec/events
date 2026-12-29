@@ -157,7 +157,7 @@ function buildWhatsAppTicketMessage(booking, ticketUrl) {
   const lines = [
     '✨ *MALGUDI EVENTS — NEW YEAR CELEBRATION 2027* ✨',
     '📍 *Venue:* Hidden Leaf, Shivamogga, Karnataka',
-    '🗓️ *Date & Time:* Dec 31 • 7:00 PM Onwards',
+    '🗓️ *Date & Time:* December 31 • 7:00 PM Onwards',
     '',
     `🎟️ *Ticket ID:* ${booking.id}`,
     `👤 *Buyer:* ${booking.booker_name}`,
@@ -165,18 +165,46 @@ function buildWhatsAppTicketMessage(booking, ticketUrl) {
     booking.guest_names ? `👥 *Co-Guests:* ${booking.guest_names}` : null,
     `🧑‍🤝‍🧑 *Total Admits:* ${booking.total_guests} Guest(s)`,
     '',
-    '*Passes:*',
+    '*Booked Passes:*',
     passLines,
     '',
-    `💳 *Status:* ${payLine}`,
+    `💳 *Payment:* ${payLine}`,
+    '',
+    '🎉 *Event Schedule:*',
+    '• 7:00 PM: Grand Entry',
+    '• 7:30 PM: Glam Ramp Walk (Sai Krupa Fashion Academy)',
+    '• 8:00 PM: Entertainment Games & Live Dance',
+    '• 8:30 PM+: Live Show, DJ Night & Delicious Food',
+    '• 11:59 PM: Grand New Year Countdown & Welcome 2027!',
     '',
     '🔗 *Download Soft-Copy Ticket & Gate QR:*',
     ticketUrl,
     '',
-    '📞 Helpline: 77958 03100 / 82771 65771',
+    '📞 Helpline: 77958 03100 / 82771 65771 • 📸 @malgudievents_official',
   ].filter(Boolean);
 
   return lines.join('\n');
+}
+
+function buildWhatsAppPendingMessage(booking, ticketUrl) {
+  const items = JSON.parse(booking.items_json);
+  const passLines = items.map((i) => `• ${i.name} × ${i.qty}`).join('\n');
+  return [
+    '✨ *MALGUDI EVENTS — NEW YEAR CELEBRATION 2027* ✨',
+    '📍 *Venue:* Hidden Leaf, Shivamogga, Karnataka',
+    '🗓️ *Date & Time:* December 31 • 7:00 PM Onwards',
+    '',
+    `🧾 *Booking ID:* ${booking.id}`,
+    `👤 *Name:* ${booking.booker_name}`,
+    `💳 *UPI UTR:* ${booking.utr_number} (₹${Number(booking.total_amount).toLocaleString('en-IN')})`,
+    '*Passes:*',
+    passLines,
+    '',
+    '⏳ *Status:* Payment proof received! Your soft-copy ticket & QR will unlock here as soon as the owner confirms receipt in mamathadhatri@ybl:',
+    ticketUrl,
+    '',
+    '📞 Helpline: 77958 03100 / 82771 65771',
+  ].join('\n');
 }
 
 function buildWhatsAppUrl(phone, message) {
@@ -438,7 +466,7 @@ app.post(
       }
 
       const submittedAt = new Date().toISOString();
-      await updateBooking(bookingId, {
+      const updatedBooking = await updateBooking(bookingId, {
         status: 'PENDING_VERIFICATION',
         utr_number: cleanUtr,
         screenshot_base64: req.file.buffer.toString('base64'),
@@ -454,9 +482,16 @@ app.post(
         ipAddress: getClientIp(req),
       });
 
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const ticketUrl = `${origin}/ticket.html?id=${encodeURIComponent(bookingId)}&phone=${encodeURIComponent(booking.booker_phone)}`;
+      const waPendingMsg = buildWhatsAppPendingMessage(updatedBooking, ticketUrl);
+      const whatsappUrl = buildWhatsAppUrl(booking.booker_phone, waPendingMsg);
+
       res.json({
         bookingId,
         status: 'PENDING_VERIFICATION',
+        ticketUrl,
+        whatsappUrl,
         message:
           'Payment proof received! Our team is verifying the credit in the owner UPI account. Your soft-copy ticket will unlock automatically once verified.',
       });

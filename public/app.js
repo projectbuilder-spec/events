@@ -292,6 +292,10 @@
       document.getElementById('pending-booking-id').textContent = data.bookingId;
       document.getElementById('track-ticket-link').href =
         `/ticket.html?id=${encodeURIComponent(data.bookingId)}&phone=${encodeURIComponent(currentPaymentSession.bookerPhone)}`;
+      if (data.whatsappUrl) {
+        document.getElementById('pending-wa-link').href = data.whatsappUrl;
+        window.open(data.whatsappUrl, '_blank');
+      }
     } catch (err) {
       showAlert(err.message);
       btn.disabled = false;
