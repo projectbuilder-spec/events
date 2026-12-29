@@ -297,7 +297,7 @@
         gpBtn.href = isAndroid ? data.upi.gpayAndroidIntent : (isIOS ? (data.upi.gpayIosUri || data.upi.gpayUri) : data.upi.gpayUri);
         ptBtn.href = isAndroid ? data.upi.paytmAndroidIntent : data.upi.paytmUri;
       } else {
-        anyBtn.href = data.upi.openAmountUpiUri || data.upi.upiUri;
+        anyBtn.href = '#bank-acc';
         ppBtn.href = isAndroid ? 'intent://#Intent;package=com.phonepe.app;end' : 'phonepe://';
         gpBtn.href = isAndroid ? 'intent://#Intent;package=com.google.android.apps.nbu.paisa.user;end' : 'gpay://';
         ptBtn.href = isAndroid ? 'intent://#Intent;package=net.one97.paytm;end' : 'paytmmp://';
