@@ -230,9 +230,14 @@ app.post('/api/razorpay-webhook', express.raw({ type: 'application/json' }), asy
       const buyerName = String(paymentEntity.notes?.name || paymentEntity.notes?.full_name || 'Guest').trim();
 
       if (paymentId) {
-        const existingTxnBookingId = await findBookingIdByTransactionId(paymentId);
-        if (existingTxnBookingId) {
-          return res.status(200).json({ received: true, duplicate: true, bookingId: existingTxnBookingId });
+        const existingUtrBookingId = await findBookingIdByUtr(paymentId);
+        if (existingUtrBookingId) {
+          return res.status(200).json({ received: true, duplicate: true, bookingId: existingUtrBookingId });
+        }
+        const allBookings = await listBookings('ALL');
+        const existingRzp = allBookings.find((b) => b.razorpay_payment_id === paymentId);
+        if (existingRzp) {
+          return res.status(200).json({ received: true, duplicate: true, bookingId: existingRzp.id });
         }
       }
 
